@@ -23,18 +23,20 @@ BENCHMARK_ENRICHMENT = {
             "name": "Barnard's Star (V* V2500 Oph)",
             "type": "High proper-motion Star (M4.0V)",
             "spectral_type": "M4.0V",
-            "mag_v": 9.54,
+            "mag_v": 9.51,
             "distance_pc": 1.828,
         },
+        # The 2018 super-Earth claim (232.8 d) was refuted in 2021. The planet
+        # confirmed in 2024 (González Hernández et al.) is a sub-Earth on a 3.15-day orbit.
         "exoplanets": [
             {
                 "name": "Barnard's Star b",
                 "host_star": "Barnard's Star",
-                "orbital_period_days": 232.8,
-                "radius_earth": 1.37,
-                "mass_earth": 3.23,
-                "eq_temp_k": 105,
-                "discovery_year": 2018,
+                "orbital_period_days": 3.154,
+                "radius_earth": None,
+                "mass_earth": 0.37,
+                "eq_temp_k": 400,
+                "discovery_year": 2024,
             }
         ],
     },
@@ -59,11 +61,13 @@ BENCHMARK_ENRICHMENT = {
             "distance_pc": 12.43,
         },
         "exoplanets": [
-            {"name": "TRAPPIST-1 b", "host_star": "TRAPPIST-1", "orbital_period_days": 1.51, "radius_earth": 1.12, "mass_earth": 1.02, "eq_temp_k": 391, "discovery_year": 2016},
-            {"name": "TRAPPIST-1 c", "host_star": "TRAPPIST-1", "orbital_period_days": 2.42, "radius_earth": 1.10, "mass_earth": 1.16, "eq_temp_k": 335, "discovery_year": 2016},
-            {"name": "TRAPPIST-1 d", "host_star": "TRAPPIST-1", "orbital_period_days": 4.05, "radius_earth": 0.79, "mass_earth": 0.30, "eq_temp_k": 282, "discovery_year": 2016},
-            {"name": "TRAPPIST-1 e", "host_star": "TRAPPIST-1", "orbital_period_days": 6.10, "radius_earth": 0.92, "mass_earth": 0.77, "eq_temp_k": 246, "discovery_year": 2017},
-            {"name": "TRAPPIST-1 f", "host_star": "TRAPPIST-1", "orbital_period_days": 9.21, "radius_earth": 1.04, "mass_earth": 0.93, "eq_temp_k": 215, "discovery_year": 2017},
+            {"name": "TRAPPIST-1 b", "host_star": "TRAPPIST-1", "orbital_period_days": 1.51, "radius_earth": 1.12, "mass_earth": 1.37, "eq_temp_k": 398, "discovery_year": 2016},
+            {"name": "TRAPPIST-1 c", "host_star": "TRAPPIST-1", "orbital_period_days": 2.42, "radius_earth": 1.10, "mass_earth": 1.31, "eq_temp_k": 340, "discovery_year": 2016},
+            {"name": "TRAPPIST-1 d", "host_star": "TRAPPIST-1", "orbital_period_days": 4.05, "radius_earth": 0.79, "mass_earth": 0.39, "eq_temp_k": 286, "discovery_year": 2016},
+            {"name": "TRAPPIST-1 e", "host_star": "TRAPPIST-1", "orbital_period_days": 6.10, "radius_earth": 0.92, "mass_earth": 0.69, "eq_temp_k": 250, "discovery_year": 2017},
+            {"name": "TRAPPIST-1 f", "host_star": "TRAPPIST-1", "orbital_period_days": 9.21, "radius_earth": 1.04, "mass_earth": 1.04, "eq_temp_k": 219, "discovery_year": 2017},
+            {"name": "TRAPPIST-1 g", "host_star": "TRAPPIST-1", "orbital_period_days": 12.35, "radius_earth": 1.13, "mass_earth": 1.32, "eq_temp_k": 198, "discovery_year": 2017},
+            {"name": "TRAPPIST-1 h", "host_star": "TRAPPIST-1", "orbital_period_days": 18.77, "radius_earth": 0.76, "mass_earth": 0.33, "eq_temp_k": 173, "discovery_year": 2017},
         ],
     },
     "proxima": {
@@ -76,8 +80,8 @@ BENCHMARK_ENRICHMENT = {
             "distance_pc": 1.301,
         },
         "exoplanets": [
-            {"name": "Proxima Centauri b", "host_star": "Proxima Centauri", "orbital_period_days": 11.18, "radius_earth": 1.08, "mass_earth": 1.17, "eq_temp_k": 234, "discovery_year": 2016},
-            {"name": "Proxima Centauri d", "host_star": "Proxima Centauri", "orbital_period_days": 5.12, "radius_earth": 0.81, "mass_earth": 0.26, "eq_temp_k": 360, "discovery_year": 2022},
+            {"name": "Proxima Centauri b", "host_star": "Proxima Centauri", "orbital_period_days": 11.19, "radius_earth": None, "mass_earth": 1.07, "eq_temp_k": 234, "discovery_year": 2016},
+            {"name": "Proxima Centauri d", "host_star": "Proxima Centauri", "orbital_period_days": 5.12, "radius_earth": None, "mass_earth": 0.26, "eq_temp_k": 360, "discovery_year": 2022},
         ],
     },
     "m31": {
@@ -93,10 +97,18 @@ BENCHMARK_ENRICHMENT = {
     },
 }
 
+# Real near-Earth asteroids with notable future approaches. Shown (and flagged
+# with "neos_are_sample") only when NASA NeoWs cannot be reached.
 SAMPLE_NEOS = [
-    {"name": "(2024 YR4)", "absolute_magnitude": 23.4, "is_hazardous": False, "close_approach_date": "2026-11-08", "miss_distance_km": "1428000", "velocity_km_s": "14.2"},
-    {"name": "433 Eros (A898 PA)", "absolute_magnitude": 11.16, "is_hazardous": False, "close_approach_date": "2026-11-12", "miss_distance_km": "26850000", "velocity_km_s": "5.6"},
-    {"name": "(2026 AB3)", "absolute_magnitude": 25.1, "is_hazardous": True, "close_approach_date": "2026-11-15", "miss_distance_km": "892000", "velocity_km_s": "19.8"},
+    {"id": "2099942", "name": "99942 Apophis", "nasa_jpl_url": "https://ssd.jpl.nasa.gov/tools/sbdb_lookup.html#/?sstr=99942",
+     "absolute_magnitude": 19.09, "diameter_km_min": 0.31, "diameter_km_max": 0.37, "is_hazardous": True,
+     "close_approach_date": "2029-04-13", "miss_distance_km": 38000, "miss_distance_lunar": 0.1, "velocity_km_s": 7.4},
+    {"id": "2101955", "name": "101955 Bennu", "nasa_jpl_url": "https://ssd.jpl.nasa.gov/tools/sbdb_lookup.html#/?sstr=101955",
+     "absolute_magnitude": 20.21, "diameter_km_min": 0.48, "diameter_km_max": 0.51, "is_hazardous": True,
+     "close_approach_date": "2135-09-25", "miss_distance_km": 300000, "miss_distance_lunar": 0.78, "velocity_km_s": 6.0},
+    {"id": "2000433", "name": "433 Eros", "nasa_jpl_url": "https://ssd.jpl.nasa.gov/tools/sbdb_lookup.html#/?sstr=433",
+     "absolute_magnitude": 10.38, "diameter_km_min": 16.8, "diameter_km_max": 16.8, "is_hazardous": False,
+     "close_approach_date": "2056-01-24", "miss_distance_km": 22600000, "miss_distance_lunar": 58.8, "velocity_km_s": 5.9},
 ]
 
 
@@ -130,6 +142,7 @@ async def enrich_position(ra: float, dec: float, radius_arcsec: float = 30.0) ->
                 "distance_pc": bm["simbad"].get("distance_pc"),
                 "exoplanets": bm.get("exoplanets", []),
                 "nearby_neos": SAMPLE_NEOS,
+                "neos_are_sample": True,
             }
 
     simbad_task = asyncio.create_task(_query_simbad_enrichment(ra, dec, radius_arcsec))
@@ -149,6 +162,7 @@ async def enrich_position(ra: float, dec: float, radius_arcsec: float = 30.0) ->
         "distance_pc": simbad_data.get("distance_pc"),
         "exoplanets": exoplanet_data,
         "nearby_neos": neo_data or SAMPLE_NEOS,
+        "neos_are_sample": not neo_data,
     }
 
 
@@ -251,8 +265,9 @@ async def _query_neows() -> list[dict]:
                             "name": obj.get("name", "Unknown"),
                             "nasa_jpl_url": obj.get("nasa_jpl_url", ""),
                             "absolute_magnitude": obj.get("absolute_magnitude_h"),
-                            "estimated_diameter_km_min": round(est_diam.get("estimated_diameter_min", 0), 4),
-                            "estimated_diameter_km_max": round(est_diam.get("estimated_diameter_max", 0), 4),
+                            "id": obj.get("id"),
+                            "diameter_km_min": round(est_diam.get("estimated_diameter_min", 0), 4),
+                            "diameter_km_max": round(est_diam.get("estimated_diameter_max", 0), 4),
                             "is_hazardous": obj.get("is_potentially_hazardous_asteroid", False),
                             "close_approach_date": approach.get("close_approach_date"),
                             "miss_distance_km": approach.get("miss_distance", {}).get("kilometers"),
@@ -266,5 +281,5 @@ async def _query_neows() -> list[dict]:
     except Exception as e:
         logger.warning(f"NeoWs query failed: {e}")
 
-    return SAMPLE_NEOS
+    return []
 

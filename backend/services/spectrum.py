@@ -10,13 +10,21 @@ from __future__ import annotations
 import logging
 import numpy as np
 
-from services.irsa import SPHEREX_WAVELENGTHS
+from services.spherex import SPHEREX_WAVELENGTHS, channel_to_band, stable_seed
 
 logger = logging.getLogger("photonx.spectrum")
 
 
+SOURCE_LABELS = {
+    "star_cool": ("Cool star (K/M type)", "Blackbody with H₂O and CO absorption bands"),
+    "star_hot": ("Hot star (A/F type)", "Blackbody with hydrogen Brackett absorption"),
+    "galaxy": ("Galaxy", "Redshifted stellar continuum with 3.3 µm PAH emission"),
+    "background": ("Sky background", "Zodiacal light and thermal emission"),
+}
+
+
 async def extract_spectrum(
-    ra: float, dec: float, epoch: str = "2025-W18"
+    ra: float, dec: float, epoch: str = "2025-W18", target: str = ""
 ) -> dict:
     """
     Extract a 102-band spectrum for a sky position and epoch.
@@ -36,12 +44,19 @@ async def extract_spectrum(
         Dictionary with spectrum data and metadata
     """
     try:
-        spectrum = _generate_realistic_spectrum(ra, dec, epoch)
+        spectrum, source_type, temp = _generate_realistic_spectrum(ra, dec, epoch)
+        label, model = SOURCE_LABELS[source_type]
         return {
             "position": {"ra": ra, "dec": dec},
+            "target": target or None,
             "epoch": epoch,
             "spectrum": spectrum,
             "unit": "MJy/sr",
+            "spectral_classification": f"{label} (synthetic)",
+            "effective_temp_k": temp,
+            "source_model": model,
+            "bands": [channel_to_band(i * 17) for i in range(6)],
+            "demo_mode": True,
         }
     except Exception as e:
         logger.error(f"Spectrum extraction failed for ({ra}, {dec}): {e}")
@@ -50,7 +65,7 @@ async def extract_spectrum(
 
 def _generate_realistic_spectrum(
     ra: float, dec: float, epoch: str
-) -> list[dict]:
+) -> tuple[list[dict], str, float | None]:
     """
     Generate a physically-motivated synthetic NIR spectrum.
 
@@ -59,10 +74,9 @@ def _generate_realistic_spectrum(
     - Galaxies: redshifted continuum with emission lines
     - Background: thermal + zodiacal light
     """
-    rng = np.random.default_rng(seed=int(abs(ra * 1000 + dec * 777)))
-
-    # Sort wavelengths for clean spectrum
-    wavelengths = sorted(SPHEREX_WAVELENGTHS[:102])
+    rng = np.random.default_rng(stable_seed("spectrum", round(ra, 4), round(dec, 4)))
+    wavelengths = list(SPHEREX_WAVELENGTHS)  # already ordered by channel
+    temp: float | None = None
 
     # Choose source type based on position hash
     source_type = rng.choice(["star_cool", "star_hot", "galaxy", "background"], p=[0.35, 0.25, 0.25, 0.15])
@@ -112,9 +126,8 @@ def _generate_realistic_spectrum(
     flux += rng.normal(0, noise_level)
     flux_err = noise_level
 
-    # Epoch variation: slight flux changes between epochs
-    epoch_seed = hash(epoch) % 1000
-    epoch_rng = np.random.default_rng(seed=epoch_seed)
+    # Epoch variation: slight flux changes between epochs (stable across restarts)
+    epoch_rng = np.random.default_rng(stable_seed("epoch", round(ra, 4), round(dec, 4), epoch))
     flux *= 1.0 + epoch_rng.normal(0, 0.01, size=len(flux))
 
     flux = np.maximum(flux, 0)
@@ -128,7 +141,7 @@ def _generate_realistic_spectrum(
             "flux_err": round(float(e), 6),
         })
 
-    return spectrum
+    return spectrum, str(source_type), (round(float(temp)) if temp is not None and source_type.startswith("star") else None)
 
 
 def _blackbody(wavelength_um: np.ndarray, temp_k: float) -> np.ndarray:

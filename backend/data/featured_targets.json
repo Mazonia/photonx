@@ -1,0 +1,90 @@
+[
+  {
+    "name": "Proxima Centauri",
+    "ra": 217.4289,
+    "dec": -62.6795,
+    "description": "Nearest star to the Sun (4.25 light-years) and host of the habitable-zone planet Proxima b.",
+    "category": "Nearest Star",
+    "why_interesting": "High proper motion (3.85″/yr) and frequent flares make it a natural multi-epoch target."
+  },
+  {
+    "name": "Barnard's Star",
+    "ra": 269.4521,
+    "dec": 4.6933,
+    "description": "Single star with the largest known proper motion (10.3″/yr), 5.96 light-years away.",
+    "category": "High Proper Motion",
+    "why_interesting": "Moves about 5″ between six-month SPHEREx passes: the reference test for mover detection."
+  },
+  {
+    "name": "WISE 0855-0714",
+    "ra": 133.7933,
+    "dec": -7.2451,
+    "description": "The coldest known brown dwarf (about 285 K), 7.4 light-years away and invisible in optical light.",
+    "category": "Brown Dwarf",
+    "why_interesting": "A cold, faint, fast-moving Planet X analogue whose methane and water features fall in SPHEREx bands."
+  },
+  {
+    "name": "COSMOS Deep Field",
+    "ra": 150.1192,
+    "dec": 2.2058,
+    "description": "The best-studied extragalactic survey field, dense with galaxies.",
+    "category": "Deep Field",
+    "why_interesting": "A benchmark for fitting galaxy spectral energy distributions and photometric redshifts."
+  },
+  {
+    "name": "Andromeda Galaxy (M31)",
+    "ra": 10.6847,
+    "dec": 41.2687,
+    "description": "Nearest large spiral galaxy, 2.5 million light-years away.",
+    "category": "Galaxy",
+    "why_interesting": "Near-infrared light traces its old stellar population through the dust lanes."
+  },
+  {
+    "name": "Orion Nebula (M42)",
+    "ra": 83.8221,
+    "dec": -5.3911,
+    "description": "Nearest massive star-forming region, bright in PAH and ice features.",
+    "category": "Nebula",
+    "why_interesting": "Mapping H₂O, CO₂ and CO ices in stellar nurseries is a core SPHEREx science goal."
+  },
+  {
+    "name": "Epsilon Indi B",
+    "ra": 330.8413,
+    "dec": -56.786,
+    "description": "Binary brown dwarf 12 light-years away, bound to the star Epsilon Indi A.",
+    "category": "Brown Dwarf",
+    "why_interesting": "Two cold sources sharing a large proper motion."
+  },
+  {
+    "name": "TRAPPIST-1",
+    "ra": 346.6223,
+    "dec": -5.0413,
+    "description": "Ultra-cool dwarf with seven Earth-sized planets, three in the habitable zone.",
+    "category": "Exoplanet Host",
+    "why_interesting": "Its near-infrared spectrum constrains stellar activity that affects planet atmospheres."
+  },
+  {
+    "name": "Galactic Center (Sgr A*)",
+    "ra": 266.4168,
+    "dec": -29.0078,
+    "description": "The supermassive black hole at the core of the Milky Way.",
+    "category": "Black Hole",
+    "why_interesting": "Dust extinction falls roughly tenfold between optical light and the 2 to 5 µm SPHEREx bands."
+  },
+  {
+    "name": "Pleiades (M45)",
+    "ra": 56.6011,
+    "dec": 24.1141,
+    "description": "Young open cluster 444 light-years away with blue reflection nebulosity.",
+    "category": "Star Cluster",
+    "why_interesting": "Bright, well-measured stars make it a good field for checking the point-spread function."
+  },
+  {
+    "name": "Eta Carinae",
+    "ra": 161.2647,
+    "dec": -59.6844,
+    "description": "Luminous blue variable binary surrounded by the Homunculus nebula.",
+    "category": "Massive Star",
+    "why_interesting": "Strong infrared variability from hot circumstellar dust."
+  }
+]

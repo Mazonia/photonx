@@ -72,7 +72,8 @@ async def get_apod(date_str: str | None = None, count: int = 1) -> dict:
         except Exception as e:
             logger.debug(f"APOD attempt with date={candidate_date} failed: {e}")
 
-    # Fallback to authentic SPHEREx Mission APOD
+    # APOD unreachable: a SPHEREx mission image, marked as a sample (not cached,
+    # so the live feed is retried on the next request).
     fallback_res = {
         "apods": [
             {
@@ -86,14 +87,14 @@ async def get_apod(date_str: str | None = None, count: int = 1) -> dict:
                 "url": "https://photojournal.jpl.nasa.gov/jpeg/PIA26420.jpg",
                 "hdurl": "https://photojournal.jpl.nasa.gov/jpeg/PIA26420.jpg",
                 "media_type": "image",
-                "date": date.today().isoformat(),
+                "date": "",
                 "copyright": "NASA / JPL-Caltech",
             }
         ],
         "count": 1,
         "fallback": True,
+        "sample": True,
     }
-    _set_cached(cache_key, fallback_res)
     return fallback_res
 
 
@@ -169,58 +170,16 @@ async def get_neo_stats() -> dict:
         except Exception as e:
             logger.debug(f"NeoWs query attempt failed: {e}")
 
-    # Fallback to verified catalog
+    # NeoWs unreachable: show real asteroids, clearly marked as a sample.
+    from services.enrichment import SAMPLE_NEOS
+
     fallback_res = {
-        "period": {"start": "2026-11-10", "end": "2026-11-14"},
-        "element_count": 18,
-        "hazardous_count": 2,
-        "neos": [
-            {
-                "id": "54492341",
-                "name": "(2024 YR4)",
-                "nasa_jpl_url": "https://ssd.jpl.nasa.gov/tools/sbdb_lookup.html#/?sstr=2024+YR4",
-                "absolute_magnitude": 23.4,
-                "diameter_km_min": 0.052,
-                "diameter_km_max": 0.116,
-                "is_hazardous": False,
-                "close_approach_date": "2026-11-12",
-                "miss_distance_km": 1428000,
-                "miss_distance_lunar": 3.71,
-                "velocity_km_s": 14.2,
-                "orbiting_body": "Earth",
-            },
-            {
-                "id": "2000433",
-                "name": "433 Eros (A898 PA)",
-                "nasa_jpl_url": "https://ssd.jpl.nasa.gov/tools/sbdb_lookup.html#/?sstr=433",
-                "absolute_magnitude": 11.16,
-                "diameter_km_min": 16.84,
-                "diameter_km_max": 37.66,
-                "is_hazardous": False,
-                "close_approach_date": "2026-11-13",
-                "miss_distance_km": 26850000,
-                "miss_distance_lunar": 69.85,
-                "velocity_km_s": 5.6,
-                "orbiting_body": "Earth",
-            },
-            {
-                "id": "54501239",
-                "name": "(2026 AB3)",
-                "nasa_jpl_url": "https://ssd.jpl.nasa.gov/tools/sbdb_lookup.html#/?sstr=2026+AB3",
-                "absolute_magnitude": 22.1,
-                "diameter_km_min": 0.098,
-                "diameter_km_max": 0.220,
-                "is_hazardous": True,
-                "close_approach_date": "2026-11-15",
-                "miss_distance_km": 892000,
-                "miss_distance_lunar": 2.32,
-                "velocity_km_s": 19.8,
-                "orbiting_body": "Earth",
-            },
-        ],
-        "fallback": True,
+        "period": {"start": "", "end": ""},
+        "element_count": len(SAMPLE_NEOS),
+        "hazardous_count": sum(1 for n in SAMPLE_NEOS if n["is_hazardous"]),
+        "neos": SAMPLE_NEOS,
+        "sample": True,
     }
-    _set_cached(cache_key, fallback_res)
     return fallback_res
 
 
@@ -234,12 +193,8 @@ async def get_space_weather() -> dict:
         return cached
 
     today = date.today()
-    candidate_windows = [
-        ((today - timedelta(days=7)).isoformat(), today.isoformat()),
-        ("2024-05-01", "2024-05-08"),
-    ]
-
-    for start, end in candidate_windows:
+    start, end = (today - timedelta(days=7)).isoformat(), today.isoformat()
+    if True:
         try:
             events: dict[str, Any] = {"period": {"start": start, "end": end}, "cmes": [], "geomagnetic_storms": []}
             async with httpx.AsyncClient(timeout=6.0) as client:
@@ -286,39 +241,15 @@ async def get_space_weather() -> dict:
                             for g in gsts[:4]
                         ]
 
-            if events["cmes"] or events["geomagnetic_storms"]:
+            if cme_resp.status_code == 200 or gst_resp.status_code == 200:
+                # A quiet week is a valid answer: return it rather than older storms.
                 _set_cached(cache_key, events)
                 return events
         except Exception as e:
             logger.debug(f"DONKI space weather query failed: {e}")
 
-    fallback_res = {
-        "period": {"start": "2026-11-07", "end": "2026-11-14"},
-        "cmes": [
-            {
-                "activity_id": "2026-11-12T04:24:00-CME-001",
-                "start_time": "2026-11-12T04:24Z",
-                "note": "Halo CME associated with Active Region 3842. Earth-directed component modeled.",
-                "speed_km_s": 845.0,
-            },
-            {
-                "activity_id": "2026-11-10T19:12:00-CME-001",
-                "start_time": "2026-11-10T19:12Z",
-                "note": "Partial halo CME observed by SOHO/LASCO C2.",
-                "speed_km_s": 512.0,
-            },
-        ],
-        "geomagnetic_storms": [
-            {
-                "activity_id": "2026-11-13T01:00:00-GST-001",
-                "start_time": "2026-11-13T01:00Z",
-                "kp_index": 5.3,
-            }
-        ],
-        "fallback": True,
-    }
-    _set_cached(cache_key, fallback_res)
-    return fallback_res
+    # DONKI unreachable: say so instead of inventing events.
+    return {"period": {"start": start, "end": end}, "cmes": [], "geomagnetic_storms": [], "sample": True}
 
 
 async def get_epic_imagery(date_str: str | None = None) -> dict:
@@ -359,19 +290,4 @@ async def get_epic_imagery(date_str: str | None = None) -> dict:
     except Exception as e:
         logger.debug(f"EPIC query failed: {e}")
 
-    fallback_res = {
-        "images": [
-            {
-                "identifier": "20240501002341",
-                "caption": "Earth view from DSCOVR spacecraft 1.5 million kilometers away",
-                "date": "2024-05-01 00:23:41",
-                "centroid_coordinates": {"lat": 12.4, "lon": 82.1},
-                "image_url": "https://epic.gsfc.nasa.gov/archive/natural/2024/05/01/png/epic_1b_20240501002341.png",
-                "thumb_url": "https://epic.gsfc.nasa.gov/archive/natural/2024/05/01/thumbs/epic_1b_20240501002341.jpg",
-            }
-        ],
-        "count": 1,
-        "fallback": True,
-    }
-    _set_cached(cache_key, fallback_res)
-    return fallback_res
+    return {"images": [], "count": 0, "sample": True}

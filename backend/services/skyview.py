@@ -10,19 +10,20 @@ from __future__ import annotations
 
 import base64
 import logging
-from typing import Optional
 import httpx
 
 from cache import TTLCache
 
 logger = logging.getLogger("photonx.skyview")
-skyview_cache = TTLCache(ttl_seconds=86400)
+skyview_cache = TTLCache(ttl_seconds=86400, max_entries=200)  # images are large
 
 SURVEY_MAP = {
     "dss": "DSS2 Red",
     "2mass": "2mass-k",
     "wise": "wise 3.4",
-    "spherex": "wise 3.4", # High-resolution NIR proxy
+    # SkyView does not serve SPHEREx yet; WISE W1 (3.4 µm) is the closest
+    # all-sky infrared stand-in. The response says so in "provenance".
+    "spherex": "wise 3.4",
 }
 
 async def fetch_survey_image(
@@ -72,7 +73,11 @@ async def fetch_survey_image(
                     "size_deg": size_deg,
                     "image_base64": b64,
                     "mime_type": "image/jpeg",
-                    "provenance": "NASA Goddard Space Flight Center (SkyView)",
+                    "provenance": (
+                        "NASA GSFC SkyView: WISE 3.4 µm shown as a SPHEREx stand-in"
+                        if survey_clean == "spherex"
+                        else "NASA Goddard Space Flight Center (SkyView)"
+                    ),
                 }
                 skyview_cache.set(cache_key, result)
                 return result
@@ -88,5 +93,5 @@ async def fetch_survey_image(
         "pixels": pixels,
         "size_deg": size_deg,
         "image_base64": None,
-        "provenance": "Procedural High-Precision Stellar Engine",
+        "provenance": "SkyView unavailable; the app falls back to its procedural sky",
     }

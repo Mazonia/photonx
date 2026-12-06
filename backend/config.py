@@ -19,6 +19,26 @@ else:
     load_dotenv()
 
 
+APP_VERSION = "2.0.0"
+
+DEFAULT_CORS_ORIGINS = (
+    "http://localhost:5173",
+    "http://localhost:4173",
+    "http://localhost:3000",
+    "http://127.0.0.1:5173",
+    "http://127.0.0.1:4173",
+    "http://127.0.0.1:3000",
+    "https://mazonia.github.io",
+)
+
+
+def _csv_env(name: str, default: tuple[str, ...]) -> list[str]:
+    """Read a comma-separated list from the environment, falling back to a default."""
+    raw = os.getenv(name, "")
+    values = [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
+    return values or list(default)
+
+
 @dataclass(frozen=True)
 class IRSAConfig:
     """NASA/IPAC IRSA service configuration."""
@@ -48,7 +68,7 @@ class NASAConfig:
     apod_url: str = "https://api.nasa.gov/planetary/apod"
     donki_url: str = "https://api.nasa.gov/DONKI"
     epic_url: str = "https://api.nasa.gov/EPIC/api"
-    api_key: str = field(default_factory=lambda: os.getenv("NASA_API_KEY", "87HcnBLCPJhH7MWptDkzqqzzfdtpdrWqcWfgJqpP"))
+    api_key: str = field(default_factory=lambda: os.getenv("NASA_API_KEY") or "DEMO_KEY")
 
 
 @dataclass(frozen=True)
@@ -77,7 +97,7 @@ class MeteomaticsConfig:
 class CacheConfig:
     """In-memory cache configuration."""
 
-    default_ttl_seconds: int = 3600  # 1 hour
+    default_ttl_seconds: int = field(default_factory=lambda: int(os.getenv("CACHE_TTL_SECONDS", "3600")))
     max_entries: int = 500
 
 
@@ -86,18 +106,11 @@ class AppConfig:
     """Top-level application configuration."""
 
     app_name: str = "PhotonX Backend"
-    version: str = "1.0.0"
+    version: str = APP_VERSION
     debug: bool = field(default_factory=lambda: os.getenv("DEBUG", "false").lower() == "true")
     host: str = field(default_factory=lambda: os.getenv("HOST", "0.0.0.0"))
     port: int = field(default_factory=lambda: int(os.getenv("PORT", "8000")))
-    cors_origins: list[str] = field(
-        default_factory=lambda: [
-            "http://localhost:5173",
-            "http://localhost:3000",
-            "http://127.0.0.1:5173",
-            "http://127.0.0.1:3000",
-        ]
-    )
+    cors_origins: list[str] = field(default_factory=lambda: _csv_env("CORS_ORIGINS", DEFAULT_CORS_ORIGINS))
 
     irsa: IRSAConfig = field(default_factory=IRSAConfig)
     simbad: SIMBADConfig = field(default_factory=SIMBADConfig)

@@ -41,59 +41,61 @@ async def check_observability(
     Returns:
         Structured dictionary with comprehensive observability assessment
     """
+    now = datetime.now(timezone.utc)
     weather_data = await _get_weather(observer_lat, observer_lon)
-    altitude = _calculate_altitude(ra, dec, observer_lat, observer_lon)
-    moon = _estimate_moon_phase()
+    altitude = _calculate_altitude(ra, dec, observer_lat, observer_lon, now)
+    sun_alt = _sun_altitude(observer_lat, observer_lon, now)
+    sky_state = _sky_state(sun_alt)
+    moon = _estimate_moon_phase(now)
 
-    cloud_cover = weather_data.get("cloud_cover_pct", 30)
-    visibility_km = weather_data.get("visibility_km", 10.0)
-    humidity = weather_data.get("humidity_pct", 50)
-    wind_speed = weather_data.get("wind_speed_ms", 3.0)
+    has_weather = weather_data is not None
+    weather_data = weather_data or {}
+    cloud_cover = weather_data.get("cloud_cover_pct")
+    visibility_km = weather_data.get("visibility_km")
+    humidity = weather_data.get("humidity_pct")
+    wind_speed = weather_data.get("wind_speed_ms")
 
-    # Calculate astronomical airmass: X = 1 / cos(zenith) = 1 / sin(alt)
-    if altitude > 3.0:
-        rad_alt = math.radians(altitude)
-        # Pickering (2002) airmass formula for low angles
-        airmass = 1.0 / (math.sin(rad_alt) + 0.50572 * math.pow(altitude + 6.07995, -1.6364))
-        airmass = round(min(airmass, 12.0), 2)
-    else:
-        airmass = 99.0  # Obstructed / horizon cutoff
+    airmass = _airmass(altitude)
 
-    # Calculate atmospheric seeing quality (arcseconds) based on wind, humidity, airmass
-    # Nominal sea level seeing is ~1.5", degrades with high wind and high airmass
-    seeing_arcsec = round(max(0.8, min(4.5, 1.2 * math.pow(max(1.0, airmass), 0.6) + (wind_speed * 0.08) + (humidity * 0.005))), 2)
+    # Rough seeing estimate: ~1.2" at zenith, worse with airmass, wind and humidity.
+    seeing_arcsec = None
+    if airmass is not None:
+        seeing_arcsec = round(
+            max(0.8, min(4.5, 1.2 * airmass ** 0.6 + (wind_speed or 2.5) * 0.08 + (humidity or 50) * 0.005)), 2
+        )
 
-    # Transparency percentage
-    transparency_pct = max(5, min(99, int((100 - cloud_cover) * (0.95 if altitude > 25 else 0.70))))
+    transparency_pct = None
+    if cloud_cover is not None:
+        transparency_pct = max(5, min(99, int((100 - cloud_cover) * (0.95 if altitude > 25 else 0.70))))
 
-    # Determine observability verdict
-    is_night = _is_nighttime(observer_lat, observer_lon)
-    is_above_horizon = altitude > 10.0  # Minimum 10° for useful observation
-    is_clear = cloud_cover < 50
-    is_visible = visibility_km > 5.0
-
+    is_night = sun_alt < -12.0  # nautical twilight over
+    is_above_horizon = altitude > 10.0  # minimum useful altitude
+    is_clear = cloud_cover is None or cloud_cover < 50
+    is_visible = visibility_km is None or visibility_km > 5.0
     is_observable = is_night and is_above_horizon and is_clear and is_visible
 
-    # Generate expert astronomical recommendation
     recommendation = _generate_recommendation(
-        is_observable, altitude, cloud_cover, visibility_km, is_night, moon, seeing_arcsec
+        altitude, airmass, sun_alt, sky_state, cloud_cover, moon, seeing_arcsec, has_weather
     )
 
     return {
         "position": {"ra": ra, "dec": dec},
         "observer_lat": observer_lat,
         "observer_lon": observer_lon,
-        "provider": weather_data.get("provider", "OpenWeather/Open-Meteo"),
+        "computed_at": now.isoformat(timespec="seconds"),
+        "provider": weather_data.get("provider", "Ephemeris only (no weather provider reachable)"),
         "weather": {
             "temperature_c": weather_data.get("temperature_c"),
             "humidity_pct": humidity,
-            "description": weather_data.get("description", "clear sky"),
+            "description": weather_data.get("description", "weather unavailable"),
             "wind_speed_ms": wind_speed,
         },
         "cloud_cover_pct": cloud_cover,
-        "visibility_km": round(visibility_km, 1),
+        "visibility_km": round(visibility_km, 1) if visibility_km is not None else None,
         "target_altitude_deg": round(altitude, 1),
-        "airmass": airmass if airmass < 90 else None,
+        "sun_altitude_deg": round(sun_alt, 1),
+        "sky_state": sky_state,
+        "airmass": airmass,
         "seeing_arcsec": seeing_arcsec,
         "transparency_pct": transparency_pct,
         "moon_phase": moon["label"],
@@ -104,13 +106,14 @@ async def check_observability(
     }
 
 
-async def _get_weather(lat: float, lon: float) -> dict:
+async def _get_weather(lat: float, lon: float) -> dict | None:
     """
     Fetch live weather using prioritized provider chain:
     1. Meteomatics (if credentials configured in environment)
     2. OpenWeather (using API key)
     3. Open-Meteo (open astronomical API fallback)
-    4. Deterministic default
+    Returns None when no provider answers: the verdict then relies on the
+    ephemeris alone instead of on made-up weather.
     """
     # 1. Try Meteomatics if user provided credentials
     if settings.meteomatics.username and settings.meteomatics.password:
@@ -176,16 +179,7 @@ async def _get_weather(lat: float, lon: float) -> dict:
     except Exception as e:
         logger.warning(f"Open-Meteo query failed: {e}")
 
-    # 4. Fallback baseline
-    return {
-        "provider": "Observatory Offline Model",
-        "temperature_c": 16.0,
-        "humidity_pct": 52,
-        "description": "clear astronomical sky",
-        "wind_speed_ms": 2.8,
-        "cloud_cover_pct": 20,
-        "visibility_km": 15.0,
-    }
+    return None
 
 
 async def _query_meteomatics(lat: float, lon: float) -> dict | None:
@@ -219,8 +213,8 @@ async def _query_meteomatics(lat: float, lon: float) -> dict | None:
                 return {
                     "provider": "Meteomatics High-Resolution",
                     "temperature_c": temp,
-                    "humidity_pct": 55,
-                    "description": "Meteomatics Live Forecast",
+                    "humidity_pct": None,
+                    "description": "clear sky" if cloud_pct < 30 else "partly cloudy" if cloud_pct < 70 else "overcast",
                     "wind_speed_ms": wind,
                     "cloud_cover_pct": cloud_pct,
                     "visibility_km": vis_km,
@@ -230,38 +224,68 @@ async def _query_meteomatics(lat: float, lon: float) -> dict | None:
     return None
 
 
-def _calculate_altitude(ra: float, dec: float, lat: float, lon: float) -> float:
-    """
-    Calculate the approximate topocentric altitude of a celestial target.
-    Uses Local Sidereal Time and spherical trigonometry.
-    """
-    now = datetime.now(timezone.utc)
+def _days_since_j2000(now: datetime) -> float:
     j2000 = datetime(2000, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
-    days_since_j2000 = (now - j2000).total_seconds() / 86400.0
-    lst_deg = (280.46061837 + 360.98564736629 * days_since_j2000 + lon) % 360
+    return (now - j2000).total_seconds() / 86400.0
 
-    # Hour angle
-    ha = math.radians(lst_deg - ra)
-    dec_rad = math.radians(dec)
-    lat_rad = math.radians(lat)
 
-    sin_alt = (
-        math.sin(dec_rad) * math.sin(lat_rad)
-        + math.cos(dec_rad) * math.cos(lat_rad) * math.cos(ha)
-    )
+def _local_sidereal_deg(lon: float, now: datetime) -> float:
+    return (280.46061837 + 360.98564736629 * _days_since_j2000(now) + lon) % 360
+
+
+def _altitude(ra: float, dec: float, lat: float, lon: float, now: datetime) -> float:
+    ha = math.radians(_local_sidereal_deg(lon, now) - ra)
+    dec_rad, lat_rad = math.radians(dec), math.radians(lat)
+    sin_alt = math.sin(dec_rad) * math.sin(lat_rad) + math.cos(dec_rad) * math.cos(lat_rad) * math.cos(ha)
     return math.degrees(math.asin(max(-1.0, min(1.0, sin_alt))))
 
 
-def _is_nighttime(lat: float, lon: float) -> bool:
-    """Check if observer is experiencing local astronomical night."""
-    now = datetime.now(timezone.utc)
-    local_hour = (now.hour + lon / 15.0) % 24
-    return local_hour < 6.0 or local_hour > 18.5
+def _calculate_altitude(ra: float, dec: float, lat: float, lon: float, now: datetime | None = None) -> float:
+    """Topocentric altitude (degrees) of a J2000 position, ignoring refraction and precession."""
+    return _altitude(ra, dec, lat, lon, now or datetime.now(timezone.utc))
 
 
-def _estimate_moon_phase() -> dict:
-    """Estimate moon phase and illumination percentage."""
-    now = datetime.now(timezone.utc)
+def _sun_position(now: datetime) -> tuple[float, float]:
+    """Low-precision solar RA/Dec in degrees (Astronomical Almanac, ~0.01° accuracy)."""
+    n = _days_since_j2000(now)
+    mean_lon = (280.460 + 0.9856474 * n) % 360
+    g = math.radians((357.528 + 0.9856003 * n) % 360)
+    ecl_lon = math.radians(mean_lon + 1.915 * math.sin(g) + 0.020 * math.sin(2 * g))
+    eps = math.radians(23.439 - 0.0000004 * n)
+    ra = math.degrees(math.atan2(math.cos(eps) * math.sin(ecl_lon), math.cos(ecl_lon))) % 360
+    dec = math.degrees(math.asin(math.sin(eps) * math.sin(ecl_lon)))
+    return ra, dec
+
+
+def _sun_altitude(lat: float, lon: float, now: datetime | None = None) -> float:
+    now = now or datetime.now(timezone.utc)
+    sun_ra, sun_dec = _sun_position(now)
+    return _altitude(sun_ra, sun_dec, lat, lon, now)
+
+
+def _sky_state(sun_alt: float) -> str:
+    if sun_alt > -0.833:
+        return "day"
+    if sun_alt > -6:
+        return "civil twilight"
+    if sun_alt > -12:
+        return "nautical twilight"
+    if sun_alt > -18:
+        return "astronomical twilight"
+    return "night"
+
+
+def _airmass(altitude: float) -> float | None:
+    """Pickering (2002) airmass; None when the target is within 3° of the horizon."""
+    if altitude <= 3.0:
+        return None
+    x = 1.0 / (math.sin(math.radians(altitude)) + 0.50572 * (altitude + 6.07995) ** -1.6364)
+    return round(min(x, 12.0), 2)
+
+
+def _estimate_moon_phase(now: datetime | None = None) -> dict:
+    """Estimate moon phase and illumination percentage from the mean synodic month."""
+    now = now or datetime.now(timezone.utc)
     ref = datetime(2000, 1, 6, 18, 14, 0, tzinfo=timezone.utc)
     days = (now - ref).total_seconds() / 86400.0
     phase = (days % 29.530588853) / 29.530588853
@@ -270,54 +294,47 @@ def _estimate_moon_phase() -> dict:
     illum = int((1.0 - math.cos(phase * 2 * math.pi)) * 50)
 
     if phase < 0.03 or phase > 0.97:
-        label = "New Moon 🌑"
+        label = "New Moon"
     elif phase < 0.22:
-        label = "Waxing Crescent 🌒"
+        label = "Waxing Crescent"
     elif phase < 0.28:
-        label = "First Quarter 🌓"
+        label = "First Quarter"
     elif phase < 0.47:
-        label = "Waxing Gibbous 🌔"
+        label = "Waxing Gibbous"
     elif phase < 0.53:
-        label = "Full Moon 🌕"
+        label = "Full Moon"
     elif phase < 0.72:
-        label = "Waning Gibbous 🌖"
+        label = "Waning Gibbous"
     elif phase < 0.78:
-        label = "Last Quarter 🌗"
+        label = "Last Quarter"
     else:
-        label = "Waning Crescent 🌘"
+        label = "Waning Crescent"
 
     return {"label": label, "illumination_pct": illum}
 
 
 def _generate_recommendation(
-    is_observable: bool,
     altitude: float,
-    cloud_cover: float,
-    visibility_km: float,
-    is_night: bool,
+    airmass: float | None,
+    sun_alt: float,
+    sky_state: str,
+    cloud_cover: float | None,
     moon: dict,
-    seeing: float,
+    seeing: float | None,
+    has_weather: bool,
 ) -> str:
-    """Generate astrophysical observation recommendation."""
-    if not is_night:
-        return "☀️ Daytime at observer coordinates. Wait for astronomical twilight to commence optical observations."
-
+    """Plain-language advice for a ground-based follow-up observation."""
+    if sun_alt >= -12:
+        return f"The Sun is at {sun_alt:.0f}° ({sky_state}). Wait until it is 12° below the horizon."
     if altitude < 0:
-        return f"⬇️ Target below local horizon ({altitude:.1f}°). Check back later as Earth's rotation brings target into view."
-
+        return f"Target is {abs(altitude):.1f}° below the horizon. Try again when it rises."
     if altitude < 10:
-        return f"🌅 Low horizon altitude ({altitude:.1f}°). Atmospheric dispersion and seeing degradation are severe. Wait for target to rise."
-
-    if cloud_cover > 80:
-        return f"☁️ Heavy overcast ({cloud_cover}%). Optical follow-up impossible tonight. SPHEREx space telescope data unaffected."
-
-    if cloud_cover > 40:
-        return f"🌤️ Variable cloud layers ({cloud_cover}%). Good breaks at {altitude:.1f}° altitude with estimated {seeing}\" seeing."
-
+        return f"Target is only {altitude:.1f}° up, so extinction is heavy. Wait for it to climb."
+    if cloud_cover is not None and cloud_cover > 80:
+        return f"Overcast ({cloud_cover:.0f}% cloud). Ground follow-up is unlikely tonight; SPHEREx data are unaffected."
+    if cloud_cover is not None and cloud_cover > 40:
+        return f"Broken cloud ({cloud_cover:.0f}%). Look for gaps: target at {altitude:.1f}°, airmass {airmass}."
+    weather_note = "" if has_weather else " Weather unknown; check a local forecast."
     if moon["illumination_pct"] > 80:
-        return f"🌕 Clear skies! Target well positioned at {altitude:.1f}° alt, seeing {seeing}\". Bright lunar skyglow may dilute faint targets."
-
-    if altitude > 45:
-        return f"✨ Prime optical window! Clear sky, minimal airmass, target at {altitude:.1f}° zenith angle, seeing ~{seeing}\". {moon['label']}"
-
-    return f"👍 Excellent conditions: {cloud_cover}% clouds, target at {altitude:.1f}° altitude, seeing ~{seeing}\". {moon['label']}"
+        return f"Target at {altitude:.1f}° (airmass {airmass}), but the bright Moon will wash out faint sources.{weather_note}"
+    return f"Good window: target at {altitude:.1f}°, airmass {airmass}, estimated seeing {seeing}\".{weather_note}"

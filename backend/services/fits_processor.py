@@ -10,7 +10,7 @@ from __future__ import annotations
 import base64
 import io
 import logging
-from typing import Optional
+from urllib.parse import urlparse
 
 import httpx
 import numpy as np
@@ -18,6 +18,7 @@ from PIL import Image
 
 from config import settings
 from cache import cutout_cache
+from services.spherex import channel_to_band, channel_to_wavelength, stable_seed
 
 logger = logging.getLogger("photonx.fits")
 
@@ -49,7 +50,7 @@ async def fetch_cutout_png(
     if cached is not None:
         return cached
 
-    if image_url and image_url.startswith(("http://", "https://")):
+    if _is_allowed_image_url(image_url):
         try:
             # Try fetching real FITS data from IRSA
             cutout_url = _build_cutout_url(image_url, ra, dec, size_arcsec)
@@ -80,6 +81,7 @@ async def fetch_cutout_png(
                     "epoch": "2025-W18",
                     "channel": channel,
                     "wavelength_um": _channel_to_wavelength(channel),
+                    "band": channel_to_band(channel),
                     "image_base64": img_b64,
                     "width": w,
                     "height": h,
@@ -98,6 +100,7 @@ async def fetch_cutout_png(
         "epoch": "2025-W18",
         "channel": channel,
         "wavelength_um": _channel_to_wavelength(channel),
+        "band": channel_to_band(channel),
         "image_base64": img_b64,
         "width": w,
         "height": h,
@@ -105,6 +108,17 @@ async def fetch_cutout_png(
     }
     cutout_cache.set(cache_key, result)
     return result
+
+
+ALLOWED_IMAGE_HOSTS = ("irsa.ipac.caltech.edu", "irsa-dev.ipac.caltech.edu")
+
+
+def _is_allowed_image_url(url: str) -> bool:
+    """Only fetch from IRSA over HTTPS, so the endpoint can't be used to reach arbitrary hosts."""
+    if not url:
+        return False
+    parsed = urlparse(url)
+    return parsed.scheme == "https" and (parsed.hostname or "") in ALLOWED_IMAGE_HOSTS
 
 
 def _build_cutout_url(image_url: str, ra: float, dec: float, size_arcsec: float) -> str:
@@ -115,48 +129,93 @@ def _build_cutout_url(image_url: str, ra: float, dec: float, size_arcsec: float)
     return f"{image_url}?center={ra},{dec}d&size={size_deg}"
 
 
-def _generate_synthetic_image(ra: float, dec: float, channel: int, size: int = 128) -> np.ndarray:
+PIXEL_SCALE_ARCSEC = 6.15  # SPHEREx detector pixel scale
+
+
+def _planck_ratio(wavelength_um: float, temp_k: float, ref_um: float = 2.2) -> float:
+    """Blackbody brightness at ``wavelength_um`` relative to ``ref_um`` (λ·B_λ units)."""
+    c2 = 14387.77  # hc/k in µm·K
+
+    def lam_b(lam: float) -> float:
+        x = min(c2 / (lam * temp_k), 500.0)
+        return lam ** -4 / np.expm1(x)
+
+    return float(lam_b(wavelength_um) / lam_b(ref_um))
+
+
+def _field_catalogue(ra: float, dec: float, size: int) -> list[tuple[float, float, float, float]]:
     """
-    Generate a realistic synthetic infrared sky image for demonstration.
+    Deterministic star list for a field: (x, y, flux at 2.2 µm, temperature K).
 
-    Uses the sky coordinates as a seed to create reproducible star fields
-    that look different for different positions.
+    Seeded only by the (rounded) field centre, so every channel and every epoch
+    of the same field shows the same stars. That is what makes epoch
+    differencing meaningful.
     """
-    rng = np.random.default_rng(seed=int(abs(ra * 1000 + dec * 100 + channel)))
-
-    # Dark background with noise (simulating sky background)
-    img = rng.normal(loc=0.1, scale=0.02, size=(size, size)).astype(np.float64)
-
-    # Add point sources (stars) — Gaussian PSFs
-    n_stars = rng.integers(15, 60)
+    rng = np.random.default_rng(stable_seed("field", round(ra, 3), round(dec, 3)))
+    n_stars = int(rng.integers(25, 70))
+    stars = []
     for _ in range(n_stars):
-        x0 = rng.uniform(0, size)
-        y0 = rng.uniform(0, size)
-        flux = rng.exponential(0.3) + 0.1
-        sigma = rng.uniform(1.2, 2.5)
+        x0, y0 = rng.uniform(2, size - 2, size=2)
+        flux = float(rng.pareto(1.6) * 0.15 + 0.08)
+        temp = float(rng.choice([3200, 4200, 5200, 6500, 9000], p=[0.35, 0.3, 0.2, 0.1, 0.05]))
+        stars.append((float(x0), float(y0), flux, temp))
+    return stars
 
-        y, x = np.mgrid[0:size, 0:size]
-        psf = flux * np.exp(-((x - x0) ** 2 + (y - y0) ** 2) / (2 * sigma ** 2))
-        img += psf
 
-    # Add a bright extended source sometimes (galaxy/nebula)
-    if rng.random() > 0.5:
-        cx, cy = rng.uniform(size * 0.2, size * 0.8, size=2)
-        sx, sy = rng.uniform(5, 20, size=2)
-        y, x = np.mgrid[0:size, 0:size]
-        galaxy = 0.5 * np.exp(-(((x - cx) / sx) ** 2 + ((y - cy) / sy) ** 2))
-        img += galaxy
+def _stamp(img: np.ndarray, x0: float, y0: float, flux: float, sigma: float) -> None:
+    """Add a Gaussian PSF to ``img`` using a small stamp instead of the whole frame."""
+    h, w = img.shape
+    r = int(np.ceil(4 * sigma))
+    xi, yi = int(round(x0)), int(round(y0))
+    x_lo, x_hi = max(0, xi - r), min(w, xi + r + 1)
+    y_lo, y_hi = max(0, yi - r), min(h, yi + r + 1)
+    if x_lo >= x_hi or y_lo >= y_hi:
+        return
+    yy, xx = np.mgrid[y_lo:y_hi, x_lo:x_hi]
+    img[y_lo:y_hi, x_lo:x_hi] += flux * np.exp(-((xx - x0) ** 2 + (yy - y0) ** 2) / (2 * sigma ** 2))
 
-    # Add slight channel-dependent variation (shorter λ = more sources)
-    wavelength = _channel_to_wavelength(channel)
-    if wavelength < 1.5:
-        img *= 1.2
-    elif wavelength > 3.5:
-        img *= 0.7
-        # Add thermal background at longer wavelengths
-        img += rng.uniform(0.05, 0.15)
+
+def render_field(
+    ra: float,
+    dec: float,
+    channel: int,
+    size: int = 128,
+    extra_sources: list[tuple[float, float, float, float]] | None = None,
+    noise_key: object = "",
+) -> np.ndarray:
+    """
+    Render a synthetic SPHEREx-like frame of a field at one channel.
+
+    ``extra_sources`` are additional (x, y, flux, temperature) points, used by
+    the diff engine to place moving objects. ``noise_key`` changes only the
+    pixel noise, so two epochs share stars but not noise, like real data.
+    """
+    wavelength = channel_to_wavelength(channel)
+    # The PSF grows with wavelength (diffraction-limited 20 cm telescope).
+    sigma = 1.1 + 0.25 * wavelength
+    noise_rng = np.random.default_rng(stable_seed("noise", round(ra, 3), round(dec, 3), channel, noise_key))
+
+    # Sky background: zodiacal light falls toward 3.5 µm, then thermal rises.
+    background = 0.08 + 0.02 * abs(wavelength - 3.5)
+    img = noise_rng.normal(loc=background, scale=0.015, size=(size, size))
+
+    for x0, y0, flux, temp in _field_catalogue(ra, dec, size) + list(extra_sources or []):
+        _stamp(img, x0, y0, flux * _planck_ratio(wavelength, temp), sigma)
+
+    # Occasionally an extended galaxy or nebula, also fixed per field.
+    field_rng = np.random.default_rng(stable_seed("extended", round(ra, 3), round(dec, 3)))
+    if field_rng.random() > 0.55:
+        cx, cy = field_rng.uniform(size * 0.2, size * 0.8, size=2)
+        sx, sy = field_rng.uniform(5, 18, size=2)
+        yy, xx = np.mgrid[0:size, 0:size]
+        img += 0.35 * np.exp(-(((xx - cx) / sx) ** 2 + ((yy - cy) / sy) ** 2))
 
     return np.clip(img, 0, None)
+
+
+def _generate_synthetic_image(ra: float, dec: float, channel: int, size: int = 128) -> np.ndarray:
+    """Backwards-compatible wrapper around :func:`render_field`."""
+    return render_field(ra, dec, channel, size)
 
 
 def _array_to_png_base64(data: np.ndarray, channel: int = 42) -> tuple[str, int, int]:
@@ -225,9 +284,5 @@ def _apply_ir_colormap(normalized: np.ndarray, channel: int = 42) -> np.ndarray:
 
 def _channel_to_wavelength(channel: int) -> float:
     """Convert SPHEREx channel number (0-101) to wavelength in microns."""
-    from services.irsa import SPHEREX_WAVELENGTHS
-    if 0 <= channel < len(SPHEREX_WAVELENGTHS):
-        return SPHEREX_WAVELENGTHS[channel]
-    # Linear interpolation fallback
-    return 0.75 + (channel / 101) * (5.0 - 0.75)
+    return channel_to_wavelength(channel)
 

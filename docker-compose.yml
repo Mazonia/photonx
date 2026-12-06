@@ -1,21 +1,17 @@
-version: "3.9"
-
 services:
   backend:
     build:
       context: ./backend
-      dockerfile: Dockerfile
     ports:
       - "8000:8000"
     environment:
+      # Optional keys; every feature works without them (NASA falls back to DEMO_KEY).
+      - NASA_API_KEY=${NASA_API_KEY:-}
       - OPENWEATHER_API_KEY=${OPENWEATHER_API_KEY:-}
-      - AGRO_API_KEY=${AGRO_API_KEY:-}
       - CORS_ORIGINS=http://localhost:5173,http://localhost:4173
-    volumes:
-      - ./backend:/app
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -23,13 +19,9 @@ services:
   frontend:
     build:
       context: ./frontend
-      dockerfile: Dockerfile
     ports:
       - "5173:5173"
-    environment:
-      - VITE_API_URL=http://localhost:8000
     depends_on:
       backend:
         condition: service_healthy
     restart: unless-stopped
-
