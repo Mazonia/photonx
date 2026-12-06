@@ -47,7 +47,9 @@ export default function SearchBar() {
   // Hotkey '/' to focus search, and click outside to close dropdown
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === '/' && document.activeElement !== inputRef.current) {
+      const t = e.target;
+      const typing = t && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable);
+      if (e.key === '/' && !typing) {
         e.preventDefault();
         inputRef.current?.focus();
       }
@@ -225,7 +227,8 @@ export default function SearchBar() {
           onChange={(e) => setQuery(e.target.value)}
           onFocus={() => setIsFocused(true)}
           onKeyDown={handleKeyDownInput}
-          placeholder="Search solar systems, exoplanets, stars & coordinates (e.g. Mars, TRAPPIST-1, Proxima b)..."
+          placeholder="Search: Mars, TRAPPIST-1, Orion, 83.8 -5.4"
+          aria-label="Search for a planet, star, constellation or coordinates"
           className="w-full pl-10 pr-16 py-2.5 text-xs font-mono rounded-xl bg-sand-50/90 dark:bg-space-950/85 border border-sand-300 dark:border-ocean-800/70 text-sand-900 dark:text-sand-100 placeholder:text-sand-500 dark:placeholder:text-ocean-300/50 focus:outline-none focus:border-ocean-500 focus:ring-2 focus:ring-ocean-500/25 transition-all shadow-inner"
           disabled={loading}
           autoComplete="off"

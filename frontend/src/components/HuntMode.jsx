@@ -1,304 +1,250 @@
 import React, { useState } from 'react';
 import useStore from '../store/useStore';
-import Tooltip from './Tooltip';
-import { Target, Award, FileText, CheckCircle2, Trash2, ArrowUpRight, Crosshair, Plus } from 'lucide-react';
+import { Card, EmptyState, downloadFile } from './ui';
+import { formatDec, formatRA } from '../lib/astro';
+import { Award, Crosshair, Download, FileText, Plus, Target, Trash2 } from 'lucide-react';
+
+const TAGS = [
+  'Planet X / TNO candidate',
+  'Cold brown dwarf analogue',
+  'High proper-motion star',
+  'Asteroid or comet',
+  'Infrared transient / flare',
+];
+
+const RANKS = [
+  { min: 10, title: 'Deep Space Pioneer', badge: 'Master investigator' },
+  { min: 5, title: 'Kuiper Belt Scout', badge: 'Advanced surveyor' },
+  { min: 1, title: 'Infrared Tracker', badge: 'Citizen observer' },
+  { min: 0, title: 'New Hunter', badge: 'Getting started' },
+];
+
+const fieldCls =
+  'w-full px-3 py-2 text-[13px] rounded-xl bg-white dark:bg-space-950/70 border border-sand-300 dark:border-white/10 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-ocean-500/40 focus:border-ocean-500';
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 export default function HuntMode() {
-  const {
-    ra,
-    dec,
-    targetName,
-    selectedObject,
-    activeEpoch,
-    compareEpoch,
-    flaggedCandidates,
-    flagCandidate,
-    removeFlaggedCandidate,
-    setPosition,
-  } = useStore();
+  const ra = useStore((s) => s.ra);
+  const dec = useStore((s) => s.dec);
+  const targetName = useStore((s) => s.targetName);
+  const activeEpoch = useStore((s) => s.activeEpoch);
+  const compareEpoch = useStore((s) => s.compareEpoch);
+  const flagged = useStore((s) => s.flaggedCandidates);
+  const flagCandidate = useStore((s) => s.flagCandidate);
+  const removeFlaggedCandidate = useStore((s) => s.removeFlaggedCandidate);
+  const clearFlaggedCandidates = useStore((s) => s.clearFlaggedCandidates);
+  const setPosition = useStore((s) => s.setPosition);
+  const notify = useStore((s) => s.notify);
 
-  const [candidateName, setCandidateName] = useState('');
+  const [name, setName] = useState('');
   const [notes, setNotes] = useState('');
-  const [selectedTag, setSelectedTag] = useState('Planet X / TNO Candidate');
-  const [confidence, setConfidence] = useState('High');
-  const [exportNotice, setExportNotice] = useState(false);
+  const [tag, setTag] = useState(TAGS[0]);
+  const [confidence, setConfidence] = useState('Medium');
+  const [shift, setShift] = useState('');
 
-  // Hunter ranking calculation
-  const totalLogged = flaggedCandidates.length;
-  const hunterRank =
-    totalLogged >= 5
-      ? { title: 'Deep Space Pioneer', badge: 'Master Investigator', color: 'text-amber-400' }
-      : totalLogged >= 3
-      ? { title: 'Kuiper Belt Scout', badge: 'Advanced Surveyor', color: 'text-cyan-400' }
-      : { title: 'Infrared Tracker', badge: 'Citizen Observer', color: 'text-emerald-400' };
+  const rank = RANKS.find((r) => flagged.length >= r.min);
+  const nextRank = [...RANKS].reverse().find((r) => r.min > flagged.length);
 
-  const handleFlagCurrent = (e) => {
+  const submit = (e) => {
     e.preventDefault();
-    const finalName = candidateName.trim() || (selectedObject ? `Anomaly at ${selectedObject.name}` : `Anomaly at ${targetName}`);
-    flagCandidate({
-      name: finalName,
-      ra: Number(ra.toFixed(4)),
-      dec: Number(dec.toFixed(4)),
+    const shiftNum = Number.parseFloat(shift);
+    const ok = flagCandidate({
+      name: name.trim() || `Candidate near ${targetName}`,
+      ra: Number(ra.toFixed(5)),
+      dec: Number(dec.toFixed(5)),
       epochA: activeEpoch,
       epochB: compareEpoch,
-      shiftArcsec: Number((Math.random() * 6 + 2).toFixed(2)),
-      tag: selectedTag,
-      notes: notes.trim() || 'Candidate identified during SPHEREx temporal blink review.',
+      // Only record a shift the observer actually measured.
+      shiftArcsec: Number.isFinite(shiftNum) ? shiftNum : null,
+      tag,
+      notes: notes.trim() || 'Flagged during blink-comparator review.',
       confidence,
     });
-    setCandidateName('');
-    setNotes('');
+    if (ok) {
+      setName('');
+      setNotes('');
+      setShift('');
+    }
   };
 
-  const handleExportReport = () => {
-    const report = `# PHOTONX CITIZEN SCIENCE DISCOVERY REPORT
-Generated: ${new Date().toUTCString()}
-Mission: NASA Space Apps Challenge 2026: Planet X and SPHEREx
-Data Source: NASA/IPAC IRSA SPHEREx QR2 (DOI: 10.26131/IRSA629)
+  const stamp = new Date().toISOString().slice(0, 10);
 
-## Observer Summary
-- Observer Rank: ${hunterRank.title} (${hunterRank.badge})
-- Total Candidates Cataloged: ${flaggedCandidates.length}
+  const exportMarkdown = () => {
+    const lines = [
+      '# PhotonX citizen-science discovery report',
+      '',
+      `Generated: ${new Date().toUTCString()}`,
+      'Data: NASA/IPAC IRSA SPHEREx Quick Release 2 (DOI 10.26131/IRSA629)',
+      `Observer rank: ${rank.title} (${plural(flagged.length, 'candidate', 'candidates')})`,
+      '',
+      '> Candidates flagged in PhotonX are leads, not discoveries. Confirm each one against the',
+      '> IRSA SPHEREx images and the Minor Planet Center before reporting it.',
+      '',
+      ...flagged.flatMap((c, i) => [
+        `## ${i + 1}. ${c.name}`,
+        '',
+        `- Position (J2000): RA ${formatRA(c.ra)} (${c.ra}°), Dec ${formatDec(c.dec)} (${c.dec}°)`,
+        `- Epochs: ${c.epochA} vs ${c.epochB}`,
+        `- Measured shift: ${Number.isFinite(c.shiftArcsec) ? `${c.shiftArcsec}″` : 'not measured'}`,
+        `- Classification: ${c.tag}`,
+        `- Confidence: ${c.confidence}`,
+        `- Notes: ${c.notes}`,
+        `- Logged: ${c.timestamp}`,
+        '',
+      ]),
+      '---',
+      'IRSA SPHEREx image search: https://irsa.ipac.caltech.edu/applications/spherex/',
+    ];
+    downloadFile(`photonx-discoveries-${stamp}.md`, lines.join('\n'), 'text/markdown;charset=utf-8');
+    notify('Report downloaded (Markdown).', 'success');
+  };
 
-## Logged Observations
-${flaggedCandidates
-  .map(
-    (c, i) => `### Discovery ${i + 1}: ${c.name}
-- Coordinates: RA ${c.ra}°, Dec ${c.dec >= 0 ? '+' : ''}${c.dec}°
-- Epoch Baseline: ${c.epochA} vs ${c.epochB}
-- Estimated Shift: ${c.shiftArcsec}"
-- Classification: ${c.tag}
-- Confidence: ${c.confidence}
-- Observation Notes: ${c.notes}
-- Timestamp: ${c.timestamp}
-`
-  )
-  .join('\n')}
-
----
-Data Verification Notice:
-Candidate coordinates can be verified via IRSA SIA2 API at:
-https://irsa.ipac.caltech.edu/SIA?COLLECTION=spherex_qr2
-Tool: PhotonX Sky Browser (NASA Space Apps 2026)
-`;
-
-    const blob = new Blob([report], { type: 'text/markdown;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `PhotonX_Discovery_Report_${Date.now()}.md`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    setExportNotice(true);
-    setTimeout(() => setExportNotice(false), 3500);
+  const exportCsv = () => {
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const header = ['name', 'ra_deg', 'dec_deg', 'epoch_a', 'epoch_b', 'shift_arcsec', 'classification', 'confidence', 'notes', 'logged_utc'];
+    const rows = flagged.map((c) => [c.name, c.ra, c.dec, c.epochA, c.epochB, c.shiftArcsec ?? '', c.tag, c.confidence, c.notes, c.timestamp].map(esc).join(','));
+    downloadFile(`photonx-discoveries-${stamp}.csv`, [header.join(','), ...rows].join('\n'), 'text/csv;charset=utf-8');
+    notify('Discovery log downloaded (CSV).', 'success');
   };
 
   return (
-    <div className="flex flex-col gap-4 p-4">
-      {/* Hunter status badge */}
-      <div className="p-3.5 rounded-2xl bg-slate-900/60 dark:bg-slate-900/60 light:bg-slate-50 border border-white/10 dark:border-white/10 light:border-slate-200 shadow-xl backdrop-blur-md">
-        <div className="flex items-center justify-between mb-1.5">
-          <div className="flex items-center gap-1.5 text-slate-400 font-mono text-[10px] uppercase tracking-widest">
-            <Award className="w-3.5 h-3.5 text-amber-400" />
-            <span>Citizen Science Rank</span>
+    <div className="p-3 space-y-3">
+      <Card>
+        <div className="flex items-center gap-3">
+          <div className="p-2.5 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-300">
+            <Award className="w-5 h-5" />
           </div>
-          <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20">
-            {hunterRank.badge}
-          </span>
-        </div>
-        <div className="flex items-baseline justify-between">
-          <h3 className={`text-base font-display font-bold ${hunterRank.color}`}>
-            {hunterRank.title}
-          </h3>
-          <span className="font-mono text-xs text-slate-300">
-            {totalLogged} Cataloged Anomaly{totalLogged !== 1 ? 'ies' : ''}
-          </span>
-        </div>
-      </div>
-
-      {/* Flag anomaly form */}
-      <div className="p-3.5 rounded-2xl bg-slate-900/60 dark:bg-slate-900/60 light:bg-slate-50 border border-white/10 dark:border-white/10 light:border-slate-200 shadow-xl backdrop-blur-md">
-        <div className="flex items-center justify-between mb-2">
-          <div className="flex items-center gap-1.5">
-            <Target className="w-4 h-4 text-cyan-400" />
-            <h4 className="text-xs font-mono font-bold text-slate-200 dark:text-slate-200 light:text-slate-800 uppercase tracking-wider">
-              Flag Coordinate Anomaly
-            </h4>
+          <div className="min-w-0 flex-1">
+            <div className="eyebrow">Hunter rank</div>
+            <div className="font-display font-bold text-base text-slate-900 dark:text-white">{rank.title}</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">
+              {plural(flagged.length, 'candidate', 'candidates')} logged
+              {nextRank && ` · ${nextRank.min - flagged.length} more to ${nextRank.title}`}
+            </div>
           </div>
-          <span className="font-mono text-[10px] text-cyan-400">
-            RA {ra.toFixed(4)}° / DEC {dec >= 0 ? '+' : ''}{dec.toFixed(4)}°
-          </span>
         </div>
+        {nextRank && (
+          <div className="mt-3 h-1.5 rounded-full bg-sand-200 dark:bg-white/[0.07] overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={nextRank.min} aria-valuenow={flagged.length} aria-label="Progress to next rank">
+            <div className="h-full bg-amber-500 rounded-full transition-all" style={{ width: `${Math.min(100, (flagged.length / nextRank.min) * 100)}%` }} />
+          </div>
+        )}
+      </Card>
 
-        <form onSubmit={handleFlagCurrent} className="space-y-2.5">
+      <Card title="Flag the centred position" icon={Target}>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+          Blink the epochs (Space). If something jumps, log it here. Position:{' '}
+          <span className="font-mono text-slate-700 dark:text-slate-200">
+            {ra.toFixed(4)}°, {dec >= 0 ? '+' : ''}
+            {dec.toFixed(4)}°
+          </span>
+        </p>
+        <form onSubmit={submit} className="space-y-2.5">
           <div>
-            <label className="block text-[10px] font-mono text-slate-400 mb-1 uppercase tracking-wider">
-              Candidate Label
-            </label>
-            <input
-              type="text"
-              value={candidateName}
-              onChange={(e) => setCandidateName(e.target.value)}
-              placeholder={selectedObject ? `Anomaly at ${selectedObject.name}` : `Anomaly at ${targetName}`}
-              className="w-full px-2.5 py-1.5 text-xs font-mono rounded-xl bg-slate-950/80 dark:bg-slate-950/80 light:bg-white border border-white/10 dark:border-white/10 light:border-slate-300 text-slate-200 dark:text-slate-200 light:text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
-            />
+            <label htmlFor="hunt-name" className="stat-label block mb-1">Label</label>
+            <input id="hunt-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={`Candidate near ${targetName}`} className={fieldCls} maxLength={80} />
           </div>
-
-          <div>
-            <label className="block text-[10px] font-mono text-slate-400 mb-1 uppercase tracking-wider">
-              Classification Tag
-            </label>
-            <select
-              value={selectedTag}
-              onChange={(e) => setSelectedTag(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs font-mono rounded-xl bg-slate-950/80 dark:bg-slate-950/80 light:bg-white border border-white/10 dark:border-white/10 light:border-slate-300 text-slate-200 dark:text-slate-200 light:text-slate-900 focus:outline-none focus:border-cyan-400"
-            >
-              <option value="Planet X / TNO Candidate">Planet X / Trans-Neptunian Object Candidate</option>
-              <option value="Cold Brown Dwarf Analog">Cold Brown Dwarf Analog</option>
-              <option value="High Proper Motion Star">High Proper Motion Stellar Body</option>
-              <option value="Near-Earth Asteroid">Near-Earth Asteroid / Comet</option>
-              <option value="Transient Infrared Flare">Transient Infrared Flare</option>
-            </select>
-          </div>
-
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-[10px] font-mono text-slate-400 mb-1 uppercase tracking-wider">
-                Confidence
-              </label>
-              <select
-                value={confidence}
-                onChange={(e) => setConfidence(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs font-mono rounded-xl bg-slate-950/80 dark:bg-slate-950/80 light:bg-white border border-white/10 dark:border-white/10 light:border-slate-300 text-slate-200 dark:text-slate-200 light:text-slate-900 focus:outline-none focus:border-cyan-400"
-              >
-                <option value="High">High (Visible Shift)</option>
-                <option value="Medium">Medium (Flux Variance)</option>
-                <option value="Speculative">Speculative (Needs Follow-up)</option>
+              <label htmlFor="hunt-tag" className="stat-label block mb-1">Classification</label>
+              <select id="hunt-tag" value={tag} onChange={(e) => setTag(e.target.value)} className={fieldCls}>
+                {TAGS.map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
               </select>
             </div>
             <div>
-              <label className="block text-[10px] font-mono text-slate-400 mb-1 uppercase tracking-wider">
-                Baseline Pair
-              </label>
-              <div className="px-2.5 py-1.5 text-xs font-mono rounded-xl bg-slate-950/80 dark:bg-slate-950/80 light:bg-slate-100 border border-white/10 text-amber-400 truncate">
-                {activeEpoch} ↔ {compareEpoch}
+              <label htmlFor="hunt-conf" className="stat-label block mb-1">Confidence</label>
+              <select id="hunt-conf" value={confidence} onChange={(e) => setConfidence(e.target.value)} className={fieldCls}>
+                <option>High</option>
+                <option>Medium</option>
+                <option>Speculative</option>
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label htmlFor="hunt-shift" className="stat-label block mb-1">Shift (arcsec, optional)</label>
+              <input id="hunt-shift" type="number" min="0" step="0.01" inputMode="decimal" value={shift} onChange={(e) => setShift(e.target.value)} placeholder="e.g. 5.2" className={fieldCls} />
+            </div>
+            <div>
+              <span className="stat-label block mb-1">Epochs</span>
+              <div className={`${fieldCls} font-mono !text-xs text-slate-600 dark:text-slate-300 truncate`}>
+                {activeEpoch} → {compareEpoch}
               </div>
             </div>
           </div>
-
           <div>
-            <label className="block text-[10px] font-mono text-slate-400 mb-1 uppercase tracking-wider">
-              Field Notes / Visual Findings
-            </label>
-            <textarea
-              rows={2}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g. Notable centroid shift between epoch scans, prominent in 2.3µm CO band..."
-              className="w-full px-2.5 py-1.5 text-xs font-mono rounded-xl bg-slate-950/80 dark:bg-slate-950/80 light:bg-white border border-white/10 dark:border-white/10 light:border-slate-300 text-slate-200 dark:text-slate-200 light:text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400 resize-none"
-            />
+            <label htmlFor="hunt-notes" className="stat-label block mb-1">Notes</label>
+            <textarea id="hunt-notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="What did you see? e.g. shifts north-east between passes, brightest at 4.6 µm" className={`${fieldCls} resize-none`} maxLength={500} />
           </div>
-
-          <button
-            type="submit"
-            className="w-full py-2 px-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-mono font-bold text-xs flex items-center justify-center gap-1.5 transition-all shadow-hud-glow"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Record Anomaly to Catalog</span>
+          <button type="submit" className="btn-primary w-full !py-2">
+            <Plus className="w-4 h-4" /> Add to discovery log
           </button>
         </form>
-      </div>
+      </Card>
 
-      {/* Discovery list & Export */}
-      <div className="p-3.5 rounded-2xl bg-slate-900/60 dark:bg-slate-900/60 light:bg-slate-50 border border-white/10 dark:border-white/10 light:border-slate-200 shadow-xl backdrop-blur-md">
-        <div className="flex items-center justify-between mb-2">
-          <h4 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-200 dark:text-slate-200 light:text-slate-800">
-            Discovery Catalog ({flaggedCandidates.length})
-          </h4>
-          <Tooltip content="Export formal markdown discovery brief with IRSA DOI citation" tag="BRIEF" position="bottom-left">
-            <button
-              onClick={handleExportReport}
-              className="flex items-center gap-1 px-2.5 py-1 text-xs font-mono rounded-lg bg-white/5 hover:bg-white/10 text-cyan-400 border border-cyan-400/30 transition-colors"
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span>Export Brief</span>
-            </button>
-          </Tooltip>
-        </div>
-
-        {exportNotice && (
-          <div className="mb-2 p-2 rounded-xl bg-emerald-950/50 border border-emerald-500/30 text-emerald-300 font-mono text-xs text-center flex items-center justify-center gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Observation Report exported (.md)</span>
-          </div>
-        )}
-
-        <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-          {flaggedCandidates.length === 0 ? (
-            <p className="text-xs text-slate-500 text-center py-4 font-mono">
-              No anomalies logged yet. Search the sky and flag moving sources!
-            </p>
-          ) : (
-            flaggedCandidates.map((item) => (
-              <div
-                key={item.id}
-                className="p-3 rounded-xl bg-slate-950/70 dark:bg-slate-950/70 light:bg-white border border-white/5 dark:border-white/5 light:border-slate-200 hover:border-cyan-400/30 transition-all"
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-                    <span className="font-mono text-xs font-bold text-white dark:text-white light:text-slate-900">
-                      {item.name}
-                    </span>
+      <Card
+        title={`Discovery log (${flagged.length})`}
+        icon={FileText}
+        actions={
+          flagged.length > 0 && (
+            <>
+              <button type="button" className="btn-outline !py-1" onClick={exportMarkdown} title="Download a Markdown report">
+                <Download className="w-3.5 h-3.5" /> Report
+              </button>
+              <button type="button" className="btn-ghost !py-1 !px-2" onClick={exportCsv} title="Download as CSV">
+                CSV
+              </button>
+            </>
+          )
+        }
+      >
+        {flagged.length === 0 ? (
+          <EmptyState>Your log is empty. Open the Movers tab, or blink the epochs and flag what moves.</EmptyState>
+        ) : (
+          <ul className="space-y-2">
+            {flagged.map((c) => (
+              <li key={c.id} className="inset p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-semibold text-slate-900 dark:text-white truncate">{c.name}</div>
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      <span className="badge-amber">{c.tag}</span>
+                      <span className="badge-muted">{c.confidence}</span>
+                      {Number.isFinite(c.shiftArcsec) && <span className="badge-muted font-mono">Δ {c.shiftArcsec}″</span>}
+                    </div>
                   </div>
-                  <Tooltip content="Remove candidate record from session catalog" tag="REMOVE" position="bottom-left">
-                    <button
-                      onClick={() => removeFlaggedCandidate(item.id)}
-                      className="text-slate-500 hover:text-red-400 p-1 rounded"
-                      aria-label="Remove candidate"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
+                  <div className="flex items-center shrink-0 -mr-1">
+                    <button type="button" className="icon-btn" title="Centre on this position" aria-label={`Centre on ${c.name}`} onClick={() => setPosition(c.ra, c.dec, c.name)}>
+                      <Crosshair className="w-4 h-4" />
                     </button>
-                  </Tooltip>
-                </div>
-
-                <div className="flex flex-wrap gap-1 mb-1.5">
-                  <span className="font-mono text-[9px] uppercase px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                    {item.tag}
-                  </span>
-                  <span className="font-mono text-[9px] uppercase px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-400/20">
-                    {item.confidence}
-                  </span>
-                  <span className="font-mono text-[10px] text-slate-400 self-center">
-                    Δ {item.shiftArcsec}"
-                  </span>
-                </div>
-
-                <p className="text-[11px] font-sans text-slate-400 leading-relaxed mb-2">
-                  {item.notes}
-                </p>
-
-                <div className="flex items-center justify-between pt-1 border-t border-white/5">
-                  <span className="font-mono text-[10px] text-slate-400">
-                    RA {item.ra}° · DEC {item.dec >= 0 ? '+' : ''}{item.dec}°
-                  </span>
-                  <Tooltip content="Center telescope optical crosshair on candidate coordinates" tag="NAVIGATE" position="top">
-                    <button
-                      onClick={() => setPosition(item.ra, item.dec, item.name)}
-                      className="flex items-center gap-1 font-mono text-[10px] text-cyan-400 hover:underline"
-                    >
-                      <span>View in Reticle</span>
-                      <ArrowUpRight className="w-3 h-3" />
+                    <button type="button" className="icon-btn hover:!text-red-500" title="Remove" aria-label={`Remove ${c.name}`} onClick={() => removeFlaggedCandidate(c.id)}>
+                      <Trash2 className="w-4 h-4" />
                     </button>
-                  </Tooltip>
+                  </div>
                 </div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
+                {c.notes && <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">{c.notes}</p>}
+                <div className="mt-1.5 font-mono text-[11px] text-slate-500">
+                  {c.ra}°, {c.dec >= 0 ? '+' : ''}
+                  {c.dec}° · {c.epochA} → {c.epochB}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {flagged.length > 0 && (
+          <button
+            type="button"
+            className="mt-3 text-[11px] text-slate-400 hover:text-red-500 underline decoration-dotted"
+            onClick={() => {
+              if (window.confirm('Remove every entry from your discovery log?')) clearFlaggedCandidates();
+            }}
+          >
+            Clear log
+          </button>
+        )}
+      </Card>
     </div>
   );
 }

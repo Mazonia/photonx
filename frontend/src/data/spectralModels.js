@@ -15,20 +15,9 @@
  * - Planetary thermal emission, regolith reflectance, and atmospheric windows
  */
 
-// SPHEREx 102 near-infrared channels (0.75 - 5.00 µm)
-export const SPHEREX_WAVELENGTHS = [
-  0.75, 0.76, 0.77, 0.78, 0.79, 0.80, 0.81, 0.82, 0.83, 0.84,
-  0.85, 0.86, 0.87, 0.88, 0.89, 0.90, 0.91, 0.92, 0.93, 0.95,
-  0.96, 0.97, 0.98, 1.00, 1.01, 1.02, 1.03, 1.05, 1.06, 1.08,
-  1.09, 1.11, 1.12, 1.14, 1.15, 1.17, 1.18, 1.20, 1.21, 1.23,
-  1.25, 1.27, 1.28, 1.30, 1.32, 1.34, 1.35, 1.37, 1.39, 1.41,
-  1.43, 1.45, 1.47, 1.49, 1.51, 1.53, 1.55, 1.57, 1.60, 1.62,
-  1.64, 1.66, 1.69, 1.71, 1.74, 1.79, 1.84, 1.89, 1.95, 2.00,
-  2.06, 2.12, 2.18, 2.25, 2.31, 2.38, 2.45, 2.52, 2.59, 2.67,
-  2.75, 2.83, 2.91, 2.99, 3.08, 3.17, 3.26, 3.36, 3.45, 3.55,
-  3.66, 3.76, 3.87, 3.98, 4.10, 4.22, 4.34, 4.47, 4.60, 4.73,
-  4.87, 5.00
-].sort((a, b) => a - b);
+import { SPHEREX_WAVELENGTHS } from '../lib/spherex.js';
+
+export { SPHEREX_WAVELENGTHS };
 
 /**
  * Planck blackbody spectral radiance B_lambda(T) in arbitrary normalized units
@@ -351,6 +340,9 @@ function buildBlackHoleSED(name) {
  * Analyzes target name, spectral type, classification, and coordinates to return
  * the authentic 102-band near-infrared spectrophotometric profile.
  */
+// Whole-word catalog designation test, so "m1" never matches "M104" or "M13".
+const hasId = (name, id) => new RegExp(`(^|[^a-z0-9])${id}([^a-z0-9]|$)`).test(name);
+
 export function getAuthenticSpectrophotometricProfile(ra, dec, epoch = '2025-W18', targetName = '') {
   const cleanName = (targetName || '').trim();
   const lowerName = cleanName.toLowerCase();
@@ -398,8 +390,19 @@ export function getAuthenticSpectrophotometricProfile(ra, dec, epoch = '2025-W18
     lowerName.includes('brown dwarf') ||
     lowerName.includes('sedna')
   ) {
-    tempK = 250;
-    spectralClass = 'Y0 Cold Brown Dwarf';
+    if (lowerName.includes('epsilon indi')) {
+      tempK = 1300;
+      spectralClass = 'T1 + T6 Brown Dwarf Binary';
+    } else if (lowerName.includes('planet nine') || lowerName.includes('planet 9') || lowerName.includes('planet x')) {
+      tempK = 40;
+      spectralClass = 'Hypothetical Cold Giant (model only)';
+    } else if (lowerName.includes('sedna')) {
+      tempK = 12;
+      spectralClass = 'Detached Trans-Neptunian Object (cold-body model)';
+    } else {
+      tempK = 285;
+      spectralClass = 'Y4 Coldest Known Brown Dwarf';
+    }
     modelBadge = 'Substellar Methane Trough & 4.7µm Window';
     rawFluxes = buildBrownDwarfSED(tempK, cleanName);
   }
@@ -418,6 +421,14 @@ export function getAuthenticSpectrophotometricProfile(ra, dec, epoch = '2025-W18
       tempK = 3600;
       spectralClass = 'M1-2Ia-ab Red Supergiant';
       modelBadge = 'Red Supergiant Molecular SED';
+    } else if (lowerName.includes('antares')) {
+      tempK = 3570;
+      spectralClass = 'M1.5Iab Red Supergiant';
+      modelBadge = 'Red Supergiant Molecular SED';
+    } else if (lowerName.includes('proxima')) {
+      tempK = 3042;
+      spectralClass = 'M5.5Ve Flare Star';
+      modelBadge = 'M-Dwarf (H2O, FeH & CO Bandheads)';
     } else if (lowerName.includes('trappist')) {
       tempK = 2566;
       spectralClass = 'M8V Ultra-Cool Red Dwarf';
@@ -477,11 +488,11 @@ export function getAuthenticSpectrophotometricProfile(ra, dec, epoch = '2025-W18
   // 9. Orion Nebula & H II Star Nurseries
   else if (
     lowerName.includes('orion nebula') ||
-    lowerName.includes('m42') ||
+    hasId(lowerName, 'm42') ||
     lowerName.includes('crab nebula') ||
-    lowerName.includes('m1') ||
+    hasId(lowerName, 'm1') ||
     lowerName.includes('ring nebula') ||
-    lowerName.includes('m57')
+    hasId(lowerName, 'm57')
   ) {
     tempK = 8500;
     spectralClass = 'H II Star-Forming Nursery';
@@ -491,13 +502,13 @@ export function getAuthenticSpectrophotometricProfile(ra, dec, epoch = '2025-W18
   // 10. Andromeda & External Spiral Galaxies
   else if (
     lowerName.includes('andromeda') ||
-    lowerName.includes('m31') ||
+    hasId(lowerName, 'm31') ||
     lowerName.includes('triangulum') ||
-    lowerName.includes('m33') ||
+    hasId(lowerName, 'm33') ||
     lowerName.includes('whirlpool') ||
-    lowerName.includes('m51') ||
+    hasId(lowerName, 'm51') ||
     lowerName.includes('sombrero') ||
-    lowerName.includes('m104') ||
+    hasId(lowerName, 'm104') ||
     lowerName.includes('cosmos')
   ) {
     tempK = 4500;
@@ -506,7 +517,7 @@ export function getAuthenticSpectrophotometricProfile(ra, dec, epoch = '2025-W18
     rawFluxes = buildGalaxySED(cleanName);
   }
   // 11. Sagittarius A* & Supermassive Black Holes
-  else if (lowerName.includes('sagittarius a') || lowerName.includes('sgr a') || lowerName.includes('m87')) {
+  else if (lowerName.includes('sagittarius a') || lowerName.includes('sgr a') || hasId(lowerName, 'm87')) {
     tempK = 100000;
     spectralClass = 'Supermassive Black Hole Accretion Disk';
     modelBadge = 'Relativistic Synchrotron Power-Law (Extincted)';

@@ -3,50 +3,176 @@
 @tailwind utilities;
 
 /* ═══════════════════════════════════════════════════════════════
-   PhotonX: Natural Beach Sand & Ocean Water Interface System
-   NASA Space Apps Challenge 2026 | Planet X & SPHEREx
+   PhotonX interface system: beach sand (light) and night ocean (dark)
    ═══════════════════════════════════════════════════════════════ */
 
-/* ─── Global Resets & Typography ─── */
-*, *::before, *::after {
-  box-sizing: border-box;
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    margin: 0;
+    font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+    overflow: hidden;
+    height: 100dvh;
+    width: 100%;
+    font-feature-settings: 'ss01', 'cv11';
+  }
+
+  html.dark body {
+    background-color: #0b1e26;
+    color: #faf6f0;
+    color-scheme: dark;
+  }
+
+  html:not(.dark) body {
+    background-color: #faf6f0;
+    color: #1e3137;
+    color-scheme: light;
+  }
+
+  #root {
+    height: 100dvh;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+
+  /* Tabular figures keep coordinates from jittering as they change. */
+  .font-mono,
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid #4daea2;
+    outline-offset: 2px;
+  }
+
+  input[type='range'] {
+    accent-color: #d4a359;
+  }
 }
 
-html {
-  font-size: 14px;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+@layer components {
+  /* ── Surfaces ── */
+  .surface {
+    @apply bg-white/90 dark:bg-space-900/85 border border-sand-300/80 dark:border-white/10 backdrop-blur-md;
+  }
+  .surface-raised {
+    @apply bg-white dark:bg-space-900 border border-sand-300 dark:border-white/10 shadow-xl shadow-black/10 dark:shadow-black/40;
+  }
+  .card {
+    @apply rounded-2xl p-4 bg-white dark:bg-space-900/70 border border-sand-200 dark:border-white/[0.07] shadow-sand-card dark:shadow-none;
+  }
+  .inset {
+    @apply rounded-xl bg-sand-100/80 dark:bg-space-950/60 border border-sand-200 dark:border-white/[0.06];
+  }
+
+  /* ── Type ── */
+  .eyebrow {
+    @apply text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400;
+  }
+  .card-title {
+    @apply flex items-center gap-2 text-[13px] font-display font-semibold text-slate-900 dark:text-sand-50;
+  }
+  .stat-label {
+    @apply text-[10.5px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400;
+  }
+  .stat-value {
+    @apply font-mono text-[13px] font-semibold text-slate-900 dark:text-slate-100;
+  }
+
+  /* ── Buttons ── */
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-ocean-500 text-white hover:bg-ocean-600 dark:bg-ocean-400 dark:text-space-950 dark:hover:bg-ocean-300 transition-colors disabled:opacity-50 disabled:pointer-events-none;
+  }
+  .btn-amber {
+    @apply inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 text-space-950 hover:bg-amber-400 transition-colors;
+  }
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/[0.06] transition-colors;
+  }
+  .btn-outline {
+    @apply inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-sand-300 dark:border-white/10 bg-white dark:bg-space-900 text-slate-700 dark:text-slate-200 hover:border-ocean-400/60 hover:text-ocean-700 dark:hover:text-ocean-300 transition-colors;
+  }
+  .icon-btn {
+    @apply inline-flex items-center justify-center p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/[0.07] transition-colors;
+  }
+  .icon-btn[aria-pressed='true'] {
+    @apply text-ocean-600 dark:text-ocean-300 bg-ocean-500/10;
+  }
+
+  /* ── Segmented controls (tabs, toggles) ── */
+  .seg {
+    @apply flex items-center gap-0.5 p-0.5 rounded-xl bg-sand-200/70 dark:bg-space-950/70 border border-sand-300/80 dark:border-white/[0.08];
+  }
+  .seg-btn {
+    @apply inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[10px] text-xs font-semibold whitespace-nowrap text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors;
+  }
+  .seg-btn[aria-selected='true'],
+  .seg-btn[aria-pressed='true'] {
+    @apply bg-white text-ocean-700 shadow-sm dark:bg-ocean-400 dark:text-space-950;
+  }
+  .seg-btn-amber[aria-selected='true'],
+  .seg-btn-amber[aria-pressed='true'] {
+    @apply bg-amber-500 text-space-950 shadow-sm dark:bg-amber-400 dark:text-space-950;
+  }
+
+  /* ── Chips ── */
+  .chip {
+    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border border-sand-300 dark:border-white/10 bg-white dark:bg-space-900 text-slate-600 dark:text-slate-300 transition-colors;
+  }
+  button.chip:hover {
+    @apply border-ocean-400/60 text-ocean-700 dark:text-ocean-300;
+  }
+  .chip[aria-pressed='true'] {
+    @apply bg-amber-400 border-amber-400 text-space-950 dark:bg-amber-400 dark:text-space-950;
+  }
+  .badge {
+    @apply inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10.5px] font-semibold;
+  }
+  .badge-ocean {
+    @apply badge bg-ocean-500/10 text-ocean-700 dark:text-ocean-300 border border-ocean-500/25;
+  }
+  .badge-amber {
+    @apply badge bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/25;
+  }
+  .badge-muted {
+    @apply badge bg-slate-500/10 text-slate-600 dark:text-slate-300 border border-slate-500/20;
+  }
+
+  /* ── Sky viewer HUD panels ── */
+  .hud {
+    @apply rounded-xl bg-white/90 dark:bg-space-950/75 border border-sand-300/80 dark:border-white/10 shadow-lg shadow-black/10 dark:shadow-black/30 backdrop-blur-md;
+  }
+
+  .skip-link {
+    @apply sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:px-3 focus:py-2 focus:rounded-lg focus:bg-ocean-500 focus:text-white;
+  }
+
+  /* Horizontal scroller without a visible bar (chip rows on small screens). */
+  .scroll-x {
+    @apply overflow-x-auto;
+    scrollbar-width: none;
+  }
+  .scroll-x::-webkit-scrollbar {
+    display: none;
+  }
 }
 
-body {
-  margin: 0;
-  padding: 0;
-  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
-  overflow: hidden;
-  height: 100vh;
-  width: 100vw;
-}
-
-/* ─── Beach Sand & Coastal Water Theme Colors ─── */
-html.dark body {
-  background-color: #0B1E26; /* Deep marine ocean waters */
-  color: #FAF6F0;            /* Sun-bleached shell white */
-}
-
-html:not(.dark) body {
-  background-color: #FAF6F0; /* Warm sun-kissed beach sand */
-  color: #1E3137;            /* Deep coastal marine stone */
-}
-
-#root {
-  height: 100vh;
-  width: 100vw;
-  display: flex;
-  flex-direction: column;
-  position: relative;
-}
-
-/* ─── Soft Coastal Star Field (Oceanic Night View) ─── */
+/* ─── Ambient star field behind the chrome (dark theme only) ─── */
 .star-field {
   position: fixed;
   inset: 0;
@@ -58,10 +184,6 @@ html:not(.dark) body {
 
 html:not(.dark) .star-field {
   opacity: 0;
-}
-
-html.dark .star-field {
-  opacity: 1;
 }
 
 .star-field::before,
@@ -86,55 +208,68 @@ html.dark .star-field {
 }
 
 @keyframes cosmicDrift {
-  from { transform: translate(0, 0); }
-  to { transform: translate(-30px, -20px); }
+  from {
+    transform: translate(0, 0);
+  }
+  to {
+    transform: translate(-30px, -20px);
+  }
 }
 
-/* ─── Custom Coastal Scrollbars ─── */
+/* Utilities used by legacy markup that expected tailwindcss-animate. */
+.animate-in {
+  animation: fadeIn 180ms ease-out both;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(2px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ─── Scrollbars ─── */
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
 }
-
-html.dark ::-webkit-scrollbar-track {
-  background: #0B1E26;
+::-webkit-scrollbar-track {
+  background: transparent;
 }
-
 html.dark ::-webkit-scrollbar-thumb {
-  background: #183D4C;
-  border-radius: 4px;
+  background: #1f4a5a;
+  border-radius: 6px;
 }
-
-html.dark ::-webkit-scrollbar-thumb:hover {
-  background: #2A8077;
-}
-
-html:not(.dark) ::-webkit-scrollbar-track {
-  background: #F4ECE1;
-}
-
 html:not(.dark) ::-webkit-scrollbar-thumb {
-  background: #D9C8B5;
-  border-radius: 4px;
+  background: #d9c8b5;
+  border-radius: 6px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #2a8077 !important;
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #1f4a5a transparent;
+}
+html:not(.dark) * {
+  scrollbar-color: #d9c8b5 transparent;
 }
 
-html:not(.dark) ::-webkit-scrollbar-thumb:hover {
-  background: #2A8077;
-}
-
-/* ─── Accessibility & Reduced Motion ─── */
+/* ─── Reduced motion ─── */
 @media (prefers-reduced-motion: reduce) {
   .star-field::before,
   .star-field::after {
     animation: none !important;
   }
-  *, *::before, *::after {
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
-}
-
-:focus-visible {
-  outline: 2px solid #2A8077;
-  outline-offset: 2px;
 }

@@ -3,19 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="PhotonX — NASA Space Apps Challenge 2026. Interactive SPHEREx infrared sky browser with 102-band spectral analysis and temporal blink comparator." />
+    <meta name="description" content="PhotonX: an interactive SPHEREx infrared sky browser with 102-channel spectra, epoch differencing for moving objects, and a hunt log. NASA Space Apps Challenge 2026." />
     <meta name="theme-color" content="#0B1E26" />
 
-    <!-- Security Headers & Anti-Caching for GitHub Pages -->
-    <meta http-equiv="X-Content-Type-Options" content="nosniff" />
-    <meta http-equiv="referrer" content="strict-origin-when-cross-origin" />
-    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-    <meta http-equiv="Pragma" content="no-cache" />
-    <meta http-equiv="Expires" content="0" />
+    <meta property="og:title" content="PhotonX · SPHEREx infrared sky explorer" />
+    <meta property="og:description" content="Browse the sky in SPHEREx's 102 infrared colours, compare epochs to find moving objects, and read 0.75–5 µm spectra. NASA Space Apps 2026." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://mazonia.github.io/photonx/docs/screenshots/photonx.png" />
+    <meta name="twitter:card" content="summary_large_image" />
 
     <title>PhotonX · SPHEREx Infrared Sky Observatory</title>
 
-    <!-- Google Fonts: Plus Jakarta Sans (warm, human, clean) + Outfit (natural coastal display) + JetBrains Mono -->
+    <!-- Fonts: Plus Jakarta Sans (UI), Outfit (display), JetBrains Mono (numbers) -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -23,10 +22,10 @@
       rel="stylesheet"
     />
 
-    <!-- Modern Coastal Favicon -->
+    <!-- Favicon -->
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='46' fill='%230B1E26' stroke='%234DAEA2' stroke-width='6'/><circle cx='50' cy='50' r='18' fill='%23D4A359'/><line x1='50' y1='10' x2='50' y2='90' stroke='%234DAEA2' stroke-width='3'/><line x1='10' y1='50' x2='90' y2='50' stroke='%234DAEA2' stroke-width='3'/></svg>" />
 
-    <!-- Resilient DOM Mutation Guard for React 18, StrictMode & Browser Extensions -->
+    <!-- Browser translation extensions rewrite text nodes and can crash React; tolerate that. -->
     <script>
       (function() {
         if (typeof Node !== 'undefined' && Node.prototype) {
@@ -60,11 +59,14 @@
       })();
     </script>
 
-    <!-- Instant Dark Theme Initialization Script -->
+    <!-- Apply the saved theme before first paint (no flash of the wrong theme) -->
     <script>
       (function() {
         try {
-          var t = localStorage.getItem('photonx-theme') || 'dark';
+          var t = 'dark';
+          var saved = JSON.parse(localStorage.getItem('photonx-state') || 'null');
+          if (saved && saved.state && saved.state.theme) t = saved.state.theme;
+          else if (localStorage.getItem('photonx-theme')) t = localStorage.getItem('photonx-theme');
           if (t === 'dark') {
             document.documentElement.classList.add('dark');
           } else {

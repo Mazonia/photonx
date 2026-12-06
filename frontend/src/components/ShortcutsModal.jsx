@@ -5,14 +5,19 @@ export default function ShortcutsModal({ isOpen, onClose }) {
   if (!isOpen) return null;
 
   const SHORTCUTS = [
-    { key: 'Space', desc: 'Toggle Clyde Tombaugh optical blink comparator across 6-month survey epochs' },
-    { key: '+ / -', desc: 'Zoom in / Zoom out celestial field of view (0.05° deep field up to 45° all-sky)' },
-    { key: 'G', desc: 'Toggle celestial equatorial Right Ascension & Declination coordinate gridlines' },
-    { key: 'C', desc: 'Toggle constellation line asterisms and mythological boundary overlays' },
-    { key: 'M', desc: 'Toggle candidate mover highlight rings and motion vector indicators' },
-    { key: 'T', desc: 'Switch between Deep Space Observatory (dark) and Cleanroom (light) themes' },
-    { key: 'P', desc: 'Open the official 7-slide NASA presentation deck in a new tab' },
-    { key: '?', desc: 'Open / close this keyboard shortcuts guide' },
+    { key: 'Space', desc: 'Blink between epoch A and epoch B to spot moving sources' },
+    { key: '+ / −', desc: 'Zoom in / out (0.05° up to a 95° all-sky view). Mouse wheel and pinch work too' },
+    { key: '← ↑ → ↓', desc: 'Pan the sky by a tenth of the field of view' },
+    { key: '[ / ]', desc: 'Previous / next diagnostic SPHEREx channel' },
+    { key: 'G', desc: 'Toggle the RA / Dec coordinate grid' },
+    { key: 'C', desc: 'Toggle constellation figures (visible beyond a 3.5° field)' },
+    { key: 'M', desc: 'Toggle mover markers and motion vectors' },
+    { key: 'F', desc: 'Hide or show the data panel for a full-width sky' },
+    { key: 'T', desc: 'Switch between the dark night and light sand themes' },
+    { key: '/', desc: 'Jump to the search box' },
+    { key: 'P', desc: 'Open the project presentation in a new tab' },
+    { key: 'Esc', desc: 'Close any open dialog' },
+    { key: '?', desc: 'Open or close this list' },
   ];
 
   return (

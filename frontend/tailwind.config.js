@@ -113,11 +113,17 @@ export default {
         'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
         'radar-sweep': 'radarSweep 4s linear infinite',
         'reticle-spin': 'reticleSpin 20s linear infinite',
+        'spin-slow': 'spin 12s linear infinite',
+        'slide-up': 'slideUp 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both',
       },
       keyframes: {
         radarSweep: {
           '0%': { transform: 'rotate(0deg)' },
           '100%': { transform: 'rotate(360deg)' },
+        },
+        slideUp: {
+          '0%': { opacity: '0', transform: 'translateY(8px)' },
+          '100%': { opacity: '1', transform: 'translateY(0)' },
         },
         reticleSpin: {
           '0%': { transform: 'rotate(0deg)' },

@@ -1,20 +1,41 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { readFileSync } from 'node:fs';
+
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf-8'));
 
 export default defineConfig({
   plugins: [react()],
-  base: './', // Ensures assets resolve correctly on GitHub Pages (https://mazonia.github.io/photonx/)
+  // Relative asset paths so the build works under https://mazonia.github.io/photonx/
+  base: './',
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+  },
   server: {
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8000',
+        // In docker-compose the backend is reachable as http://backend:8000.
+        target: process.env.VITE_PROXY_TARGET || 'http://127.0.0.1:8000',
         changeOrigin: true,
       },
     },
   },
   build: {
     outDir: 'dist',
-    chunkSizeWarningLimit: 1200,
+    target: 'es2020',
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (/[\/](recharts|d3-[^\/]+|victory-vendor|recharts-scale|decimal\.js-light)[\/]/.test(id)) return 'charts';
+          return 'vendor';
+        },
+      },
+    },
+  },
+  test: {
+    environment: 'node',
+    include: ['src/**/*.test.js'],
   },
 });

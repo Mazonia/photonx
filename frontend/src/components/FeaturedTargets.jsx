@@ -2,87 +2,51 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
 import useStore from '../store/useStore';
-import LoadingPulse from './LoadingPulse';
-import Tooltip from './Tooltip';
-import { Orbit, ArrowUpRight } from 'lucide-react';
+import { angularSeparation } from '../lib/astro';
+import { Card, Skeleton } from './ui';
+import { Star } from 'lucide-react';
 
 export default function FeaturedTargets() {
-  const { setPosition, ra: currentRa, dec: currentDec } = useStore();
+  const setPosition = useStore((s) => s.setPosition);
+  const ra = useStore((s) => s.ra);
+  const dec = useStore((s) => s.dec);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['featured'],
-    queryFn: api.featured,
-    staleTime: Infinity,
-  });
-
-  if (isLoading) return <LoadingPulse label="Accessing Celestial Catalog..." />;
-
+  const { data, isLoading } = useQuery({ queryKey: ['featured'], queryFn: api.featured, staleTime: Infinity });
   const targets = data?.targets || [];
 
   return (
-    <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 shadow-sm dark:shadow-xl backdrop-blur-md">
-      <div className="flex items-center justify-between mb-1.5">
-        <div className="flex items-center gap-2">
-          <Orbit className="w-4 h-4 text-cyan-500 dark:text-cyan-400" />
-          <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-900 dark:text-slate-200">
-            Curated Celestial Benchmarks
-          </h3>
-        </div>
-        <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
-          {targets.length} Targets
-        </span>
-      </div>
-
-      <p className="text-[11px] font-sans text-slate-500 dark:text-slate-400 mb-3 leading-relaxed">
-        Key astronomical bodies demonstrating SPHEREx 102-band infrared capability, moving object detection, and molecular ices.
+    <Card title="Curated targets" icon={Star} actions={<span className="text-[11px] text-slate-400">{targets.length || ''}</span>}>
+      <p className="text-xs text-slate-500 dark:text-slate-400 mb-3 leading-relaxed">
+        Hand-picked fields that show off moving objects, ices and cold worlds. Pick one to slew there.
       </p>
-
-      <div className="space-y-2">
-        {targets.map((target, i) => {
-          const isSelected =
-            Math.abs(currentRa - target.ra) < 0.05 && Math.abs(currentDec - target.dec) < 0.05;
-
-          return (
-            <Tooltip
-              key={i}
-              content={target.why_interesting}
-              tag={target.category}
-              position="left"
-            >
-              <button
-                onClick={() => setPosition(target.ra, target.dec, target.name)}
-                className={`w-full text-left p-3 rounded-xl transition-all duration-200 border group ${
-                  isSelected
-                    ? 'bg-cyan-500/10 border-cyan-400/50 shadow-sm'
-                    : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-white/5 hover:border-cyan-400/30 hover:bg-slate-100 dark:hover:bg-slate-900/80'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2 mb-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100 group-hover:text-cyan-600 dark:group-hover:text-cyan-400 transition-colors">
-                      {target.name}
-                    </span>
-                    <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 group-hover:text-cyan-600 dark:group-hover:text-cyan-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-                  </div>
-                  <span className="font-mono text-[9px] uppercase px-1.5 py-0.5 rounded bg-slate-200 dark:bg-white/5 text-slate-600 dark:text-slate-400 border border-slate-300 dark:border-white/5">
-                    {target.category}
-                  </span>
-                </div>
-
-                <p className="text-[11px] font-sans text-slate-600 dark:text-slate-400 leading-snug mb-1.5 line-clamp-2">
-                  {target.description}
-                </p>
-
-                <div className="flex items-center gap-2 font-mono text-[10px] text-cyan-600 dark:text-cyan-400/80">
-                  <span>RA {target.ra.toFixed(4)}°</span>
-                  <span>•</span>
-                  <span>DEC {target.dec >= 0 ? '+' : ''}{target.dec.toFixed(4)}°</span>
-                </div>
-              </button>
-            </Tooltip>
-          );
-        })}
-      </div>
-    </div>
+      {isLoading ? (
+        <Skeleton className="h-48" />
+      ) : (
+        <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2">
+          {targets.map((t) => {
+            const here = angularSeparation(ra, dec, t.ra, t.dec) < 0.02;
+            return (
+              <li key={t.name}>
+                <button
+                  type="button"
+                  onClick={() => setPosition(t.ra, t.dec, t.name)}
+                  aria-current={here ? 'location' : undefined}
+                  title={t.why_interesting}
+                  className={`w-full h-full text-left p-2.5 rounded-xl border transition-colors ${
+                    here
+                      ? 'border-ocean-500/60 bg-ocean-500/10'
+                      : 'border-sand-200 dark:border-white/[0.06] bg-sand-100/60 dark:bg-space-950/50 hover:border-ocean-400/50'
+                  }`}
+                >
+                  <div className="text-[12.5px] font-semibold text-slate-900 dark:text-white leading-tight">{t.name}</div>
+                  <div className="mt-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">{t.category}</div>
+                  <p className="mt-1 text-[11.5px] leading-snug text-slate-600 dark:text-slate-400 line-clamp-2">{t.description}</p>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
   );
 }

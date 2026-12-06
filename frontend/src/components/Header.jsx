@@ -1,12 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import useStore from '../store/useStore';
 import SearchBar from './SearchBar';
 import Tooltip from './Tooltip';
-import ShortcutsModal from './ShortcutsModal';
+import { getDataMode, subscribeDataMode } from '../api/client';
 import {
   Sun,
   Moon,
-  Sparkles,
+  CloudSun,
   Compass,
   Telescope,
   Crosshair,
@@ -15,214 +15,162 @@ import {
   Presentation,
   Keyboard,
   GraduationCap,
-  Orbit,
+  MoreHorizontal,
 } from 'lucide-react';
 
-export default function Header() {
-  const {
-    mode,
-    setMode,
-    toggleObservability,
-    theme,
-    toggleTheme,
-    openTour,
-    openTutorial,
-  } = useStore();
+const MODES = [
+  { id: 'explore', label: 'Explore', icon: Compass, tip: 'Browse the sky and curated targets.', tag: 'EXPLORE' },
+  { id: 'investigate', label: 'Inspect', icon: Crosshair, tip: 'Spectrum, epoch differencing and catalog cross-matches for the centred target.', tag: 'INSPECT' },
+  { id: 'hunt', label: 'Hunt', icon: Target, tip: 'Citizen-science console: log moving candidates and export observation reports.', tag: 'HUNT' },
+];
 
-  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+function DataModePill() {
+  const [mode, setMode] = useState(getDataMode());
+  useEffect(() => subscribeDataMode(setMode), []);
 
-  // Sync theme with html class
-  useEffect(() => {
-    if (theme === 'dark') {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
-  }, [theme]);
-
-  // Keyboard shortcut for shortcuts modal (?)
-  useEffect(() => {
-    const handleKey = (e) => {
-      if (['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
-      if (e.key === '?' || (e.shiftKey && e.key === '/')) {
-        e.preventDefault();
-        setIsShortcutsOpen((prev) => !prev);
-      } else if (e.key === 'p' || e.key === 'P') {
-        window.open('presentation.html', '_blank');
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, []);
+  const live = mode === 'live';
+  const label = live ? 'Live API' : mode === 'model' ? 'Offline models' : 'Connecting';
+  const tip = live
+    ? 'Connected to the PhotonX backend: NASA, IRSA, SIMBAD and weather services are queried live (with modelled fallbacks).'
+    : 'No backend on this host, so spectra, cutouts and differences come from in-browser physical models. Run the FastAPI backend for live NASA services.';
 
   return (
-    <>
-      <header className="relative z-30 flex items-center justify-between px-3.5 py-2 bg-sand-50/95 dark:bg-space-950/90 border-b border-sand-300 dark:border-white/10 backdrop-blur-2xl shadow-sm select-none transition-colors duration-200">
-        {/* Left: Branding & Mission Status */}
-        <div data-tour="brand-logo" className="flex items-center gap-2.5 shrink-0">
-          {/* Logo */}
-          <div className="flex items-center gap-2">
-            <div className="relative flex items-center justify-center w-8 h-8 rounded-xl bg-cyan-500/10 dark:bg-cyan-500/15 border border-cyan-500/30 text-cyan-600 dark:text-cyan-400 shadow-hud-glow">
-              <Telescope className="w-4 h-4" />
-            </div>
-            <div className="flex items-baseline gap-1">
-              <span className="font-display font-extrabold text-lg tracking-[0.14em] text-slate-900 dark:text-white">
-                PHOTON
-              </span>
-              <span className="font-display font-black text-lg tracking-[0.05em] text-amber-500 dark:text-amber-400">
-                X
-              </span>
-            </div>
-          </div>
+    <Tooltip position="bottom" content={tip} tag="DATA SOURCE">
+      <span className={live ? 'badge-ocean' : 'badge-amber'}>
+        <span className={`w-1.5 h-1.5 rounded-full ${live ? 'bg-emerald-500' : 'bg-amber-500'} ${mode === 'unknown' ? 'animate-pulse' : ''}`} />
+        {label}
+      </span>
+    </Tooltip>
+  );
+}
 
-          {/* Mission Badge */}
-          <div className="hidden lg:flex items-center gap-2 pl-2.5 border-l border-sand-300 dark:border-white/10">
-            <Tooltip position="bottom" content="NASA Spectro-Photometer for the History of the Universe, Epoch of Reionization, and Ices Explorer" tag="MISSION">
-              <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border border-cyan-500/25">
-                SPHEREx QR2
-              </span>
-            </Tooltip>
-            <Tooltip position="bottom" content="Primary data DOI: 10.26131/IRSA629 (NASA/IPAC Infrared Science Archive)" tag="PROVENANCE">
-              <span className="flex items-center gap-1.5 text-[10px] font-mono font-medium text-slate-600 dark:text-slate-400">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                IRSA VERIFIED
-              </span>
-            </Tooltip>
-          </div>
+function OverflowMenu({ items }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+    };
+    const onKey = (e) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <div className="relative md:hidden" ref={ref}>
+      <button type="button" className="icon-btn" aria-label="More options" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((v) => !v)}>
+        <MoreHorizontal className="w-4 h-4" />
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 top-full mt-2 w-56 p-1.5 rounded-xl surface-raised animate-slide-up z-50">
+          {items.map(({ label, icon: Icon, onClick, href }) =>
+            href ? (
+              <a key={label} role="menuitem" href={href} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm text-slate-700 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/[0.06]" onClick={() => setOpen(false)}>
+                <Icon className="w-4 h-4 text-slate-500" />
+                {label}
+              </a>
+            ) : (
+              <button key={label} type="button" role="menuitem" className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm text-left text-slate-700 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/[0.06]" onClick={() => { setOpen(false); onClick(); }}>
+                <Icon className="w-4 h-4 text-slate-500" />
+                {label}
+              </button>
+            )
+          )}
         </div>
+      )}
+    </div>
+  );
+}
 
-        {/* Middle: High-precision Search Bar */}
-        <div data-tour="search-bar" className="flex-1 max-w-md mx-3">
-          <SearchBar />
-        </div>
+export default function Header() {
+  const mode = useStore((s) => s.mode);
+  const setMode = useStore((s) => s.setMode);
+  const showObservability = useStore((s) => s.showObservability);
+  const toggleObservability = useStore((s) => s.toggleObservability);
+  const theme = useStore((s) => s.theme);
+  const toggleTheme = useStore((s) => s.toggleTheme);
+  const openTour = useStore((s) => s.openTour);
+  const openTutorial = useStore((s) => s.openTutorial);
+  const setShortcutsOpen = useStore((s) => s.setShortcutsOpen);
 
-        {/* Right: Primary Navigation, Presentation & Grouped Utilities */}
-        <div className="flex items-center gap-2 shrink-0">
-          {/* Navigation Mode Pill */}
-          <div data-tour="mode-selector" className="flex items-center p-0.5 rounded-xl bg-sand-200/70 dark:bg-space-900/90 border border-sand-300 dark:border-white/10 shadow-inner">
-            <Tooltip position="bottom" content="All-sky browser with multi-spectral NIR maps and curated catalog targets." tag="VIEW">
-              <button
-                onClick={() => setMode('explore')}
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all duration-200 ${
-                  mode === 'explore'
-                    ? 'bg-cyan-500 text-slate-950 font-bold shadow-hud-glow'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
-                }`}
-              >
-                <Compass className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Explore</span>
-              </button>
-            </Tooltip>
+  const utilities = [
+    { label: 'Guided space tour', icon: Rocket, onClick: openTour, tip: 'A guided trip to moving stars, cold brown dwarfs and exoplanet systems.', tag: 'TOUR' },
+    { label: 'Observing conditions', icon: CloudSun, onClick: toggleObservability, tip: 'Altitude, airmass, Moon and weather for the centred target from your site.', tag: 'CONDITIONS', pressed: showObservability, dataTour: 'observability-btn' },
+    { label: 'Tutorial', icon: GraduationCap, onClick: openTutorial, tip: 'Step-by-step walkthrough of every panel and control.', tag: 'TUTORIAL', dataTour: 'tutorial-btn' },
+    { label: 'Keyboard shortcuts', icon: Keyboard, onClick: () => setShortcutsOpen(true), tip: 'All keyboard commands.', tag: 'SHORTCUTS', shortcut: '?' },
+  ];
 
-            <Tooltip position="bottom" content="Detailed object inspection with 102-band NIR spectrum extraction and pixel differencing." tag="ANALYZE">
-              <button
-                onClick={() => setMode('investigate')}
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all duration-200 ${
-                  mode === 'investigate'
-                    ? 'bg-cyan-500 text-slate-950 font-bold shadow-hud-glow'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
-                }`}
-              >
-                <Crosshair className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Inspect</span>
-              </button>
-            </Tooltip>
-
-            <Tooltip position="bottom" content="Citizen Science console: flag candidate moving objects, track hunter rank, and export scientific briefs." tag="DISCOVER">
-              <button
-                onClick={() => setMode('hunt')}
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all duration-200 ${
-                  mode === 'hunt'
-                    ? 'bg-amber-500 text-slate-950 font-bold shadow-amber-glow animate-pulse'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
-                }`}
-              >
-                <Target className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Hunt</span>
-              </button>
-            </Tooltip>
-          </div>
-
-          {/* Official Presentation Deck Button (7-Slide Official Submission) */}
-          <Tooltip position="bottom" content="View the official 7-slide NASA Space Apps presentation deck (or download .pptx)" tag="PRESENTATION" shortcut="P">
-            <a
-              data-tour="slides-btn"
-              href="presentation.html"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-sand-300 dark:border-white/10 bg-white dark:bg-space-900 hover:bg-sand-100 dark:hover:bg-space-800 text-xs font-mono font-semibold text-slate-700 dark:text-slate-200 transition-all shadow-sm"
-            >
-              <Presentation className="w-3.5 h-3.5 text-amber-500" />
-              <span className="hidden lg:inline">Slides (7)</span>
-            </a>
+  return (
+    <header className="relative z-30 flex items-center gap-2 sm:gap-3 px-3 py-2 bg-sand-50/95 dark:bg-space-950/90 border-b border-sand-300 dark:border-white/10 backdrop-blur-2xl select-none">
+      {/* Brand */}
+      <div data-tour="brand-logo" className="flex items-center gap-2.5 shrink-0">
+        <a href="./" className="flex items-center gap-2" aria-label="PhotonX home">
+          <span className="flex items-center justify-center w-8 h-8 rounded-xl bg-ocean-500/15 border border-ocean-500/30 text-ocean-600 dark:text-ocean-300">
+            <Telescope className="w-4 h-4" />
+          </span>
+          <span className="hidden sm:flex items-baseline font-display font-extrabold text-[17px] tracking-[0.12em] text-slate-900 dark:text-white">
+            PHOTON<span className="text-amber-500 dark:text-amber-400 tracking-normal">X</span>
+          </span>
+        </a>
+        <div className="hidden xl:flex items-center gap-2 pl-2.5 border-l border-sand-300 dark:border-white/10">
+          <Tooltip position="bottom" content="SPHEREx: Spectro-Photometer for the History of the Universe, Epoch of Reionization and Ices Explorer. Quick Release 2 data, DOI 10.26131/IRSA629." tag="MISSION">
+            <span className="badge-muted font-mono">SPHEREx QR2</span>
           </Tooltip>
-
-          {/* Neatly Grouped Utility Cluster (Tour, Atmosphere, Tutorial, Shortcuts, Theme) */}
-          <div className="flex items-center p-0.5 rounded-xl border border-sand-300 dark:border-white/10 bg-white/80 dark:bg-space-900/80 backdrop-blur-md shadow-sm">
-            {/* Guided Cosmic Discovery Tour */}
-            <Tooltip position="bottom" content="Guided educational voyage across moving stars, icy brown dwarfs, and exoplanet systems." tag="TOUR">
-              <button
-                onClick={openTour}
-                className="p-1.5 text-slate-600 dark:text-slate-400 hover:text-amber-500 dark:hover:text-amber-400 hover:bg-black/5 dark:hover:bg-white/5 rounded-lg transition-colors"
-                aria-label="Open Space Tour"
-              >
-                <Rocket className="w-3.5 h-3.5" />
-              </button>
-            </Tooltip>
-
-            {/* Atmospheric Observability Radar */}
-            <Tooltip position="bottom" content="Evaluate tonight's atmospheric seeing (Meteomatics + OpenWeather), target airmass, and seeing disc." tag="ATMOSPHERE">
-              <button
-                data-tour="observability-btn"
-                onClick={toggleObservability}
-                className="p-1.5 text-slate-600 dark:text-slate-400 hover:text-cyan-500 dark:hover:text-cyan-400 hover:bg-black/5 dark:hover:bg-white/5 rounded-lg transition-colors"
-                aria-label="Toggle atmospheric seeing"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-              </button>
-            </Tooltip>
-
-            {/* Interactive Spotlight Tutorial */}
-            <Tooltip position="bottom" content="Interactive step-by-step tutorial explaining what every button and panel shows" tag="TUTORIAL">
-              <button
-                data-tour="tutorial-btn"
-                onClick={openTutorial}
-                className="p-1.5 text-slate-600 dark:text-slate-400 hover:text-cyan-500 dark:hover:text-cyan-400 hover:bg-black/5 dark:hover:bg-white/5 rounded-lg transition-colors"
-                aria-label="Open tutorial"
-              >
-                <GraduationCap className="w-3.5 h-3.5" />
-              </button>
-            </Tooltip>
-
-            {/* Keyboard Shortcuts Dialog Trigger */}
-            <Tooltip position="bottom" content="View all keyboard commands and mission guide" tag="SHORTCUTS" shortcut="?">
-              <button
-                onClick={() => setIsShortcutsOpen(true)}
-                className="p-1.5 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 rounded-lg transition-colors"
-                aria-label="View keyboard shortcuts"
-              >
-                <Keyboard className="w-3.5 h-3.5" />
-              </button>
-            </Tooltip>
-
-            <div className="w-px h-4 bg-sand-300 dark:bg-white/10 mx-0.5" />
-
-            {/* Dark / Light Theme Toggle */}
-            <Tooltip position="bottom" content={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme (Recommended for Space)'} tag="THEME" shortcut="T">
-              <button
-                onClick={toggleTheme}
-                className="p-1.5 text-slate-600 dark:text-slate-400 hover:text-amber-400 hover:bg-black/5 dark:hover:bg-white/5 rounded-lg transition-colors"
-                aria-label="Toggle visual theme"
-              >
-                {theme === 'dark' ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-ocean-700" />}
-              </button>
-            </Tooltip>
-          </div>
+          <DataModePill />
         </div>
-      </header>
+      </div>
 
-      {/* Keyboard Shortcuts Guide Dialog */}
-      <ShortcutsModal isOpen={isShortcutsOpen} onClose={() => setIsShortcutsOpen(false)} />
-    </>
+      {/* Search */}
+      <div data-tour="search-bar" className="flex-1 min-w-0 max-w-lg mx-auto">
+        <SearchBar />
+      </div>
+
+      {/* Modes (desktop and tablet; phones use the bottom bar) */}
+      <div data-tour="mode-selector" className="seg hidden lg:flex shrink-0" role="group" aria-label="Workspace mode">
+        {MODES.map(({ id, label, icon: Icon, tip, tag }) => (
+          <Tooltip key={id} position="bottom" content={tip} tag={tag}>
+            <button type="button" onClick={() => setMode(id)} aria-pressed={mode === id} className={`seg-btn ${id === 'hunt' ? 'seg-btn-amber' : ''}`}>
+              <Icon className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline">{label}</span>
+            </button>
+          </Tooltip>
+        ))}
+      </div>
+
+      {/* Slides */}
+      <Tooltip position="bottom" content="Open the 7-slide project presentation (PowerPoint download inside)." tag="PRESENTATION" shortcut="P">
+        <a data-tour="slides-btn" href="presentation.html" target="_blank" rel="noopener noreferrer" className="btn-outline hidden md:inline-flex shrink-0">
+          <Presentation className="w-3.5 h-3.5 text-amber-500" />
+          <span className="hidden 2xl:inline">Slides</span>
+        </a>
+      </Tooltip>
+
+      {/* Utilities */}
+      <div className="flex items-center gap-0.5 shrink-0">
+        <div className="hidden md:flex items-center gap-0.5 p-0.5 rounded-xl border border-sand-300 dark:border-white/10 bg-white/70 dark:bg-space-900/70">
+          {utilities.map(({ label, icon: Icon, onClick, tip, tag, shortcut, pressed, dataTour }) => (
+            <Tooltip key={label} position="bottom-left" content={tip} tag={tag} shortcut={shortcut}>
+              <button type="button" data-tour={dataTour} onClick={onClick} className="icon-btn" aria-label={label} aria-pressed={pressed === undefined ? undefined : pressed}>
+                <Icon className="w-4 h-4" />
+              </button>
+            </Tooltip>
+          ))}
+        </div>
+
+        <Tooltip position="bottom-left" content={theme === 'dark' ? 'Switch to the light sand theme' : 'Switch to the dark night theme'} tag="THEME" shortcut="T">
+          <button type="button" onClick={toggleTheme} className="icon-btn" aria-label="Toggle colour theme">
+            {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-ocean-700" />}
+          </button>
+        </Tooltip>
+
+        <OverflowMenu items={[...utilities, { label: 'Presentation slides', icon: Presentation, href: 'presentation.html' }]} />
+      </div>
+    </header>
   );
 }

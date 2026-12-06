@@ -1,5 +1,8 @@
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import useStore from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
+import { channelToWavelength } from '../lib/spherex';
+import { formatAngle } from '../lib/astro';
 import Tooltip from './Tooltip';
 import { api } from '../api/client';
 import { CONSTELLATIONS } from '../data/constellations';
@@ -60,9 +63,9 @@ const CATALOG_STARS = [
     mag: 9.54,
     type: 'M',
     mover: true,
-    shiftRa: 0.0075,
-    shiftDec: 0.0148,
-    notes: 'Fastest-moving star in Earth sky (10.3"/yr). Red dwarf benchmark.',
+    pmRa: -802.8, // proper motion, mas/yr (Gaia DR3)
+    pmDec: 10362.5,
+    notes: 'Largest proper motion of any star (10.4″/yr, almost due north). Red dwarf benchmark.',
   },
   {
     name: "WISE 0855-0714",
@@ -72,9 +75,9 @@ const CATALOG_STARS = [
     mag: 14.2,
     type: 'Y',
     mover: true,
-    shiftRa: -0.0118,
-    shiftDec: -0.0052,
-    notes: 'Coldest known sub-stellar brown dwarf (~250 K). Planet X analog.',
+    pmRa: -8118, // Luhman & Esplin 2016
+    pmDec: 680,
+    notes: 'Coldest known brown dwarf (about 285 K), 2.3 pc away. Planet X analogue.',
   },
   {
     name: "Proxima Centauri",
@@ -84,9 +87,9 @@ const CATALOG_STARS = [
     mag: 11.13,
     type: 'M',
     mover: true,
-    shiftRa: 0.0062,
-    shiftDec: -0.0089,
-    notes: 'Closest known stellar neighbor (4.24 ly). Flare star.',
+    pmRa: -3781.3, // Gaia DR3
+    pmDec: 769.8,
+    notes: 'Closest star to the Sun (4.25 ly). Flare star.',
   },
   // Solar System Worlds
   {
@@ -399,6 +402,18 @@ const CATALOG_STARS = [
 ];
 
 // Spectral type colors for authentic astrophysics
+// Real six-month motions are a few arcseconds: invisible at most zooms. The sky view
+// draws them MOTION_EXAGGERATION times larger and labels the true value.
+const MOTION_EXAGGERATION = 12;
+CATALOG_STARS.forEach((star) => {
+  if (star.pmRa === undefined) return;
+  const halfYearDeg = 0.5 / 3.6e6; // mas/yr over six months, in degrees
+  const cosDec = Math.max(0.05, Math.cos((star.dec * Math.PI) / 180));
+  star.shiftDec = star.pmDec * halfYearDeg * MOTION_EXAGGERATION;
+  star.shiftRa = (star.pmRa * halfYearDeg * MOTION_EXAGGERATION) / cosDec;
+  star.realShiftArcsec = Math.hypot(star.pmRa, star.pmDec) / 2000;
+});
+
 const SPECTRAL_COLORS = {
   O: { dark: '#93C5FD', light: '#1D4ED8', glow: 'rgba(147, 197, 253, 0.4)' },
   B: { dark: '#BAE6FD', light: '#0284C7', glow: 'rgba(186, 230, 253, 0.4)' },
@@ -415,6 +430,9 @@ const SPECTRAL_COLORS = {
   Planet: { dark: '#F59E0B', light: '#D97706', glow: 'rgba(245, 158, 11, 0.5)' },
   Exoplanet: { dark: '#2DD4BF', light: '#0D9488', glow: 'rgba(45, 212, 191, 0.5)' },
 };
+
+// Height reserved at the bottom of the viewport for the HTML HUD bar.
+const HUD_BOTTOM_PX = 64;
 
 function normalizeAngleDiff(delta) {
   return ((((delta + 180) % 360) + 360) % 360) - 180;
@@ -471,14 +489,47 @@ function getPlanetarySymbol(name) {
   return '●';
 }
 
-function drawTargetBadge(ctx, x, y, radius, target, theme, isBlinking, blinkEpoch, activeEpoch) {
+function drawTargetBadge(ctx, x, y, radius, target, theme, isBlinking, blinkEpoch, activeEpoch, reserve) {
   ctx.save();
-  const tx = Math.round(x + radius + 7);
+  const gap = Math.max(radius + 16, 40);
+  let tx = Math.round(x + gap);
   const ty1 = Math.round(y - 6);
   const ty2 = Math.round(y + 7);
   const ty3 = Math.round(y + 19);
 
   ctx.textBaseline = 'alphabetic';
+
+  const magText = target.mag !== undefined
+    ? `Mag ${target.mag.toFixed(1)}${target.bayer ? ` · ${target.bayer}` : target.orbit ? ` · ${target.orbit}` : ''}`
+    : target.type || 'Celestial Object';
+
+  const shiftCore = Number.isFinite(target.realShiftArcsec)
+    ? `Δ ${target.realShiftArcsec.toFixed(1)}″ /6 mo (×${MOTION_EXAGGERATION})`
+    : `Δ ${(Math.hypot(target.shiftRa || 0, target.shiftDec || 0) * 3600).toFixed(1)}″ (illustrative)`;
+  let shiftLine = target.mover ? `${shiftCore} · ${isBlinking ? `Epoch ${blinkEpoch}` : activeEpoch}` : '';
+
+  // Skip the label when it would collide with one already drawn this frame.
+  if (reserve) {
+    ctx.font = '700 12px "Plus Jakarta Sans", system-ui, sans-serif';
+    const nameW = ctx.measureText(target.name).width;
+    ctx.font = '500 11px "JetBrains Mono", monospace';
+    const magW = ctx.measureText(magText).width;
+    ctx.font = '600 10px "JetBrains Mono", monospace';
+    const canvasW = ctx.canvas.clientWidth || ctx.canvas.width;
+    const widthOf = () => Math.max(nameW, magW, shiftLine ? ctx.measureText(shiftLine).width : 0);
+    let width = widthOf();
+    // Too wide for either side (narrow phones): drop the epoch, shown in the bottom bar anyway.
+    if (shiftLine && tx + width > canvasW - 6 && x - gap - width <= 6) {
+      shiftLine = shiftCore;
+      width = widthOf();
+    }
+    // Flip to the left of the object when the label would run off the canvas.
+    if (tx + width > canvasW - 6 && x - gap - width > 6) tx = Math.round(x - gap - width);
+    if (!reserve(tx - 2, ty1 - 12, tx + width + 2, (target.mover ? ty3 : ty2) + 4, target.name)) {
+      ctx.restore();
+      return;
+    }
+  }
 
   ctx.fillStyle = target.mover
     ? theme === 'dark' ? '#F59E0B' : '#D97706'
@@ -490,20 +541,12 @@ function drawTargetBadge(ctx, x, y, radius, target, theme, isBlinking, blinkEpoc
 
   ctx.fillStyle = theme === 'dark' ? '#94A3B8' : '#64748B';
   ctx.font = '500 11px "JetBrains Mono", monospace';
-  const magText = target.mag !== undefined
-    ? `Mag ${target.mag.toFixed(1)}${target.bayer ? ` · ${target.bayer}` : target.orbit ? ` · ${target.orbit}` : ''}`
-    : target.type || 'Celestial Object';
   ctx.fillText(magText, tx, ty2);
 
   if (target.mover) {
     ctx.fillStyle = theme === 'dark' ? '#38BDF8' : '#0284C7';
     ctx.font = '600 10px "JetBrains Mono", monospace';
-    const arcsecShift = (Math.hypot(target.shiftRa || 0, target.shiftDec || 0) * 3600).toFixed(1);
-    ctx.fillText(
-      `Δ ${arcsecShift}" · ${isBlinking ? `Epoch ${blinkEpoch}` : activeEpoch}`,
-      tx,
-      ty3
-    );
+    ctx.fillText(shiftLine, tx, ty3);
   }
   ctx.restore();
 }
@@ -534,7 +577,31 @@ export default function InteractiveSkyEngine() {
     toggleMoversOverlay,
     setSelectedObject,
     openNavigator,
-  } = useStore();
+  } = useStore(
+    useShallow((s) => ({
+      ra: s.ra,
+      dec: s.dec,
+      setPosition: s.setPosition,
+      targetName: s.targetName,
+      fov: s.fov,
+      setFov: s.setFov,
+      showGrid: s.showGrid,
+      toggleGrid: s.toggleGrid,
+      showConstellations: s.showConstellations,
+      toggleConstellations: s.toggleConstellations,
+      surveyLayer: s.surveyLayer,
+      setSurveyLayer: s.setSurveyLayer,
+      isBlinking: s.isBlinking,
+      setIsBlinking: s.setIsBlinking,
+      activeEpoch: s.activeEpoch,
+      activeChannel: s.activeChannel,
+      theme: s.theme,
+      showMoversOverlay: s.showMoversOverlay,
+      toggleMoversOverlay: s.toggleMoversOverlay,
+      setSelectedObject: s.setSelectedObject,
+      openNavigator: s.openNavigator,
+    }))
+  );
 
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0, ra: 0, dec: 0 });
@@ -545,6 +612,9 @@ export default function InteractiveSkyEngine() {
   const [isImageryLoading, setIsImageryLoading] = useState(false);
   const [showEyepieceFrame, setShowEyepieceFrame] = useState(false);
   const cursorDisplayRef = useRef(null);
+  const pointersRef = useRef(new Map());
+  const pinchRef = useRef(null);
+  const [viewSize, setViewSize] = useState({ w: 0, h: 0 });
   const dragInfoRef = useRef({ startX: 0, startY: 0, startTime: 0 });
   const dragRafRef = useRef(null);
   const starCacheRef = useRef({
@@ -663,6 +733,7 @@ export default function InteractiveSkyEngine() {
     const dpr = window.devicePixelRatio || 1;
     const width = Math.round(container.clientWidth);
     const height = Math.round(container.clientHeight);
+    setViewSize((prev) => (prev.w === width && prev.h === height ? prev : { w: width, h: height }));
     const targetW = Math.round(width * dpr);
     const targetH = Math.round(height * dpr);
 
@@ -860,6 +931,32 @@ export default function InteractiveSkyEngine() {
       const decRad = (dec * Math.PI) / 180;
       const cosDec = Math.cos(decRad);
 
+      // Label registry for this frame: a label is drawn only if its box is free,
+      // and each name is drawn once. Targets nearest the centre claim space first.
+      const labelBoxes = [];
+      const labelNames = new Set();
+      const reserveLabel = (x0, y0, x1, y1, name) => {
+        const key = name ? name.toLowerCase() : null;
+        if (key && labelNames.has(key)) return false;
+        if (labelBoxes.some((b) => x0 < b[2] && x1 > b[0] && y0 < b[3] && y1 > b[1])) return false;
+        labelBoxes.push([x0, y0, x1, y1]);
+        if (key) labelNames.add(key);
+        return true;
+      };
+      // Keep the reticle (ring, compass, "[ TRACKING: … ]" tag) clear, and skip
+      // labels that would sit under the HUD controls.
+      labelBoxes.push([centerX - 140, centerY - 62, centerX + 140, centerY - 30]);
+      labelBoxes.push([centerX - 38, centerY - 38, centerX + 38, centerY + 38]);
+      labelBoxes.push([centerX - 80, centerY - 10, centerX - 38, centerY + 10]); // "E" compass mark
+      if (w < 640) {
+        labelBoxes.push([0, 0, w, 240]);
+      } else {
+        labelBoxes.push([0, 0, Math.min(540, w), 165]);
+        labelBoxes.push([w - 360, 0, w, 100]);
+      }
+      labelBoxes.push([0, h - 90, w, h]);
+      const deferredLabels = [];
+
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       if ('textRendering' in ctx) {
@@ -979,7 +1076,7 @@ export default function InteractiveSkyEngine() {
             ctx.fillStyle = theme === 'dark' ? 'rgba(6, 182, 212, 0.75)' : 'rgba(15, 23, 42, 0.65)';
             ctx.font = '600 11px "JetBrains Mono", monospace';
             const hours = (normR / 15).toFixed(1);
-            ctx.fillText(`${hours}h`, Math.round(x + 4), Math.round(h - 8));
+            ctx.fillText(`${hours}h`, Math.round(x + 4), Math.round(h - HUD_BOTTOM_PX));
           }
         }
         ctx.restore();
@@ -1029,9 +1126,15 @@ export default function InteractiveSkyEngine() {
               ctx.fill();
 
               if (line.from.name && fov < 40) {
-                ctx.fillStyle = theme === 'dark' ? 'rgba(224, 242, 254, 0.85)' : 'rgba(3, 105, 161, 0.85)';
-                ctx.font = '600 10px "Plus Jakarta Sans", sans-serif';
-                ctx.fillText(line.from.name, Math.round(x1 + 4), Math.round(y1 - 4));
+                deferredLabels.push({
+                  text: line.from.name,
+                  x: Math.round(x1 + 4),
+                  y: Math.round(y1 - 4),
+                  font: '600 10px "Plus Jakarta Sans", sans-serif',
+                  color: theme === 'dark' ? 'rgba(224, 242, 254, 0.85)' : 'rgba(3, 105, 161, 0.85)',
+                  alpha: ctx.globalAlpha,
+                  key: line.from.name,
+                });
               }
 
               sumX += (x1 + x2) / 2;
@@ -1045,14 +1148,17 @@ export default function InteractiveSkyEngine() {
             const labelX = sumX / visibleLineCount;
             const labelY = sumY / visibleLineCount;
             if (labelX >= 25 && labelX <= w - 25 && labelY >= 25 && labelY <= h - 25) {
-              ctx.save();
-              ctx.fillStyle = theme === 'dark' ? 'rgba(125, 211, 252, 0.95)' : 'rgba(3, 105, 161, 0.95)';
-              ctx.font = fov > 45 ? '700 11px "Plus Jakarta Sans", sans-serif' : '700 12px "Plus Jakarta Sans", sans-serif';
-              ctx.textAlign = 'center';
-              ctx.shadowColor = theme === 'dark' ? '#020617' : '#FFFFFF';
-              ctx.shadowBlur = 6;
-              ctx.fillText(c.name.toUpperCase(), Math.round(labelX), Math.round(labelY - 10));
-              ctx.restore();
+              deferredLabels.push({
+                text: c.name.toUpperCase(),
+                x: Math.round(labelX),
+                y: Math.round(labelY - 10),
+                font: fov > 45 ? '700 11px "Plus Jakarta Sans", sans-serif' : '700 12px "Plus Jakarta Sans", sans-serif',
+                color: theme === 'dark' ? 'rgba(125, 211, 252, 0.95)' : 'rgba(3, 105, 161, 0.95)',
+                alpha: ctx.globalAlpha,
+                align: 'center',
+                shadow: theme === 'dark' ? '#020617' : '#FFFFFF',
+                key: `constellation:${c.name}`,
+              });
             }
           }
         });
@@ -1083,7 +1189,7 @@ export default function InteractiveSkyEngine() {
           }
           ctx.fillStyle = theme === 'dark' ? 'rgba(56, 189, 248, 0.65)' : 'rgba(15, 23, 42, 0.6)';
           ctx.font = '500 10px "JetBrains Mono", monospace';
-          ctx.fillText(`SPHEREx FPA Detector Grid: 6.2″/px (${pixelPx.toFixed(0)}px/detector)`, 14, Math.round(h - 32));
+          ctx.fillText(`SPHEREx detector pixels: 6.2″ (${pixelPx.toFixed(0)} screen px each)`, 14, Math.round(h - HUD_BOTTOM_PX - 16));
         }
         ctx.restore();
       }
@@ -1130,7 +1236,12 @@ export default function InteractiveSkyEngine() {
       // 5. Render Curated Catalog Targets, Photorealistic Planets & Benchmark Sources
       let closestTargetToCenter = null;
 
-      allCelestialTargets.forEach((target) => {
+      const byDistance = allCelestialTargets
+        .map((t) => [t, Math.hypot(normalizeAngleDiff(t.ra - ra) * cosDec, t.dec - dec)])
+        .sort((a, b) => a[1] - b[1])
+        .map(([t]) => t);
+
+      byDistance.forEach((target) => {
         const deltaRa = normalizeAngleDiff(target.ra - ra);
 
         let currentDeltaRa = deltaRa;
@@ -1160,145 +1271,145 @@ export default function InteractiveSkyEngine() {
             if (lowerName.includes('mercury')) {
               const mercR = Math.max(8, Math.min(65, 14 / fov));
               drawMercury(ctx, x, y, mercR, fov, theme);
-              drawTargetBadge(ctx, x, y, mercR, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, mercR, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('jupiter')) {
               const jupR = Math.max(14, Math.min(110, 26 / fov));
               drawJupiter(ctx, x, y, jupR, fov, theme);
-              drawTargetBadge(ctx, x, y, jupR, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, jupR, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('saturn')) {
               const satR = Math.max(12, Math.min(90, 22 / fov));
               drawSaturn(ctx, x, y, satR, fov, theme);
-              drawTargetBadge(ctx, x, y, satR * 1.6, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, satR * 1.6, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('mars')) {
               const marsR = Math.max(8, Math.min(75, 15 / fov));
               drawMars(ctx, x, y, marsR, fov, theme);
-              drawTargetBadge(ctx, x, y, marsR, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, marsR, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('venus')) {
               const venR = Math.max(9, Math.min(80, 16 / fov));
               drawVenus(ctx, x, y, venR, fov, theme);
-              drawTargetBadge(ctx, x, y, venR, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, venR, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('sun') || lowerName.includes('sol')) {
               const sunR = Math.max(16, Math.min(125, 30 / fov));
               drawSun(ctx, x, y, sunR, fov, theme);
-              drawTargetBadge(ctx, x, y, sunR * 1.2, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, sunR * 1.2, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('earth') && !lowerName.includes('2.0') && !lowerName.includes('cousin')) {
               const earthR = Math.max(10, Math.min(85, 18 / fov));
               drawEarth(ctx, x, y, earthR, fov, theme);
-              drawTargetBadge(ctx, x, y, earthR, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, earthR, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('moon') || lowerName.includes('luna')) {
               const moonR = Math.max(12, Math.min(95, 24 / fov));
               drawMoon(ctx, x, y, moonR, fov, theme);
-              drawTargetBadge(ctx, x, y, moonR, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, moonR, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('uranus')) {
               const uraR = Math.max(8, Math.min(65, 14 / fov));
               drawUranus(ctx, x, y, uraR, fov, theme);
-              drawTargetBadge(ctx, x, y, uraR, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, uraR, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('neptune')) {
               const nepR = Math.max(8, Math.min(65, 14 / fov));
               drawNeptune(ctx, x, y, nepR, fov, theme);
-              drawTargetBadge(ctx, x, y, nepR, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, nepR, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('pluto')) {
               const pluR = Math.max(6, Math.min(48, 10 / fov));
               drawPluto(ctx, x, y, pluR, fov, theme);
-              drawTargetBadge(ctx, x, y, pluR, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, pluR, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('ceres')) {
               const ceresR = Math.max(7, Math.min(55, 12 / fov));
               drawCeres(ctx, x, y, ceresR, fov, theme);
-              drawTargetBadge(ctx, x, y, ceresR, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, ceresR, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('titan')) {
               const titanR = Math.max(8, Math.min(65, 14 / fov));
               drawTitan(ctx, x, y, titanR, fov, theme);
-              drawTargetBadge(ctx, x, y, titanR, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, titanR, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('europa')) {
               const europaR = Math.max(7, Math.min(55, 12 / fov));
               drawEuropa(ctx, x, y, europaR, fov, theme);
-              drawTargetBadge(ctx, x, y, europaR, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, europaR, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('ganymede')) {
               const ganyR = Math.max(8, Math.min(65, 14 / fov));
               drawGanymede(ctx, x, y, ganyR, fov, theme);
-              drawTargetBadge(ctx, x, y, ganyR, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, ganyR, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('callisto')) {
               const calliR = Math.max(8, Math.min(65, 14 / fov));
               drawCallisto(ctx, x, y, calliR, fov, theme);
-              drawTargetBadge(ctx, x, y, calliR, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, calliR, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('enceladus')) {
               const enceR = Math.max(6, Math.min(50, 10 / fov));
               drawEnceladus(ctx, x, y, enceR, fov, theme);
-              drawTargetBadge(ctx, x, y, enceR, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, enceR, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('comet') || lowerName.includes('halley')) {
               const cometR = Math.max(8, Math.min(60, 14 / fov));
               drawComet(ctx, x, y, cometR, fov, theme);
-              drawTargetBadge(ctx, x, y, cometR, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, cometR, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('planet nine') || lowerName.includes('planet 9') || lowerName.includes('planet x')) {
               const p9R = Math.max(8, Math.min(60, 13 / fov));
               drawPlanetNine(ctx, x, y, p9R, fov, theme);
-              drawTargetBadge(ctx, x, y, p9R, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, p9R, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (target.isExoplanet || (target.category && target.category.includes('Exoplanet')) || (target.type && target.type.includes('Exoplanet'))) {
               const exoR = Math.max(10, Math.min(75, 16 / fov));
               drawExoplanetWorld(ctx, x, y, exoR, target, fov, theme);
-              drawTargetBadge(ctx, x, y, exoR, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, exoR, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('andromeda') || lowerName.includes('m31')) {
               const m31R = Math.max(18, Math.min(145, 36 / fov));
               drawAndromedaGalaxy(ctx, x, y, m31R, fov, theme);
-              drawTargetBadge(ctx, x, y, m31R, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, m31R, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('orion nebula') || lowerName.includes('m42')) {
               const m42R = Math.max(18, Math.min(135, 34 / fov));
               drawOrionNebula(ctx, x, y, m42R, fov, theme);
-              drawTargetBadge(ctx, x, y, m42R, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, m42R, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('pleiades') || lowerName.includes('m45')) {
               const pleiR = Math.max(18, Math.min(140, 35 / fov));
               drawPleiadesCluster(ctx, x, y, pleiR, fov, theme);
-              drawTargetBadge(ctx, x, y, pleiR, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, pleiR, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
             if (lowerName.includes('sagittarius a*') || lowerName.includes('sgr a*')) {
               const sgrR = Math.max(12, Math.min(80, 20 / fov));
               drawSagittariusA(ctx, x, y, sgrR, fov, theme);
-              drawTargetBadge(ctx, x, y, sgrR, target, theme, isBlinking, blinkEpoch, activeEpoch);
+              drawTargetBadge(ctx, x, y, sgrR, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
               return;
             }
           }
@@ -1380,8 +1491,27 @@ export default function InteractiveSkyEngine() {
           }
 
           // Target name and magnitude badge
-          drawTargetBadge(ctx, x, y, baseSize, target, theme, isBlinking, blinkEpoch, activeEpoch);
+          drawTargetBadge(ctx, x, y, baseSize, target, theme, isBlinking, blinkEpoch, activeEpoch, reserveLabel);
         }
+      });
+
+      // 5.5. Constellation names, drawn last so catalog labels win any collision
+      deferredLabels.forEach((l) => {
+        ctx.save();
+        ctx.font = l.font;
+        const tw = ctx.measureText(l.text).width;
+        const x0 = l.align === 'center' ? l.x - tw / 2 : l.x;
+        if (reserveLabel(x0 - 2, l.y - 11, x0 + tw + 2, l.y + 3, l.key)) {
+          ctx.globalAlpha = l.alpha;
+          ctx.fillStyle = l.color;
+          ctx.textAlign = l.align || 'left';
+          if (l.shadow) {
+            ctx.shadowColor = l.shadow;
+            ctx.shadowBlur = 6;
+          }
+          ctx.fillText(l.text, l.x, l.y);
+        }
+        ctx.restore();
       });
 
       // 6. High-Precision Reticle with Celestial Compass & Target Lock
@@ -1445,30 +1575,6 @@ export default function InteractiveSkyEngine() {
         drawTelescopeEyepieceMask(ctx, w, h, centerX, centerY, eyepieceRadius, theme);
       }
 
-      // 7. Physical Field Scale Bar (Bottom Left)
-      ctx.save();
-      const scaleArcsec = Math.max(1, fov * 3600 * 0.15); // 15% of viewport
-      const scaleBarWidthPx = (scaleArcsec / 3600) * pixelsPerDegree;
-      const barX = 14;
-      const barY = h - 16;
-      ctx.strokeStyle = theme === 'dark' ? '#38BDF8' : '#0284C7';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(barX, barY);
-      ctx.lineTo(barX + scaleBarWidthPx, barY);
-      ctx.moveTo(barX, barY - 4);
-      ctx.lineTo(barX, barY + 4);
-      ctx.moveTo(barX + scaleBarWidthPx, barY - 4);
-      ctx.lineTo(barX + scaleBarWidthPx, barY + 4);
-      ctx.stroke();
-
-      ctx.fillStyle = theme === 'dark' ? '#E2E8F0' : '#1E293B';
-      ctx.font = '600 11px "JetBrains Mono", monospace';
-      ctx.textAlign = 'left';
-      const scaleLabel = scaleArcsec >= 60 ? `${(scaleArcsec / 60).toFixed(1)}′ (${scaleArcsec.toFixed(0)}″)` : `${scaleArcsec.toFixed(1)}″ arcsec`;
-      ctx.fillText(`Scale: ${scaleLabel}`, barX, Math.round(barY - 7));
-      ctx.restore();
-
       ctx.restore();
 
       animId = requestAnimationFrame(render);
@@ -1496,47 +1602,98 @@ export default function InteractiveSkyEngine() {
     showEyepieceFrame,
   ]);
 
-  const handleMouseDown = (e) => {
-    if (e.button !== 0) return;
-    setIsDragging(true);
-    dragInfoRef.current = { startX: e.clientX, startY: e.clientY, startTime: Date.now() };
-    setDragStart({
-      x: e.clientX,
-      y: e.clientY,
-      ra,
-      dec,
-    });
+  // ── Pointer interaction (mouse, pen and touch) ──
+  const screenToSky = (x, y, w, h) => {
+    const ppd = Math.min(w, h) / fov;
+    const safeCosDec = Math.max(0.01, Math.abs(Math.cos((dec * Math.PI) / 180)));
+    return {
+      ra: (((ra - (x - w / 2) / (ppd * safeCosDec)) % 360) + 360) % 360,
+      dec: Math.max(-90, Math.min(90, dec - (y - h / 2) / ppd)),
+    };
   };
 
-  const handleMouseMove = (e) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-
-    const w = rect.width;
-    const h = rect.height;
-    const pixelsPerDegree = Math.min(w, h) / fov;
+  const hitTest = (x, y, w, h) => {
+    const ppd = Math.min(w, h) / fov;
     const cosDec = Math.cos((dec * Math.PI) / 180);
-    const safeCosDec = Math.max(0.01, Math.abs(cosDec));
+    for (const target of allCelestialTargets) {
+      const sx = w / 2 - normalizeAngleDiff(target.ra - ra) * ppd * cosDec;
+      const sy = h / 2 - (target.dec - dec) * ppd;
+      if (Math.hypot(x - sx, y - sy) < (target.isPlanet ? 26 : 18)) {
+        return { ...target, screenX: x, screenY: y, isBrightAnchor: target.mag < 4.5 };
+      }
+    }
+    for (const star of backgroundStars) {
+      if (star.mag > limitingMag + 0.5) continue;
+      const sx = w / 2 - normalizeAngleDiff(star.ra - ra) * ppd * cosDec;
+      const sy = h / 2 - (star.dec - dec) * ppd;
+      if (Math.hypot(x - sx, y - sy) < 12) {
+        const id = `J${star.ra.toFixed(2)}${star.dec >= 0 ? '+' : ''}${star.dec.toFixed(2)}`;
+        return {
+          name: star.isDeepField ? `Infrared source ${id}` : `Field star ${id}`,
+          ra: star.ra,
+          dec: star.dec,
+          mag: star.mag,
+          type: star.isDeepField ? 'Infrared source' : `${star.type}-type star`,
+          notes: 'Procedurally generated background source (illustrative, not a catalog entry).',
+          screenX: x,
+          screenY: y,
+          isBrightAnchor: star.mag < 4.5,
+        };
+      }
+    }
+    return null;
+  };
 
-    const hoverDec = Math.max(-90, Math.min(90, dec - (y - h / 2) / pixelsPerDegree));
-    const hoverRa = (ra - (x - w / 2) / (pixelsPerDegree * safeCosDec) + 360) % 360;
+  const localPoint = (e) => {
+    const rect = canvasRef.current.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top, w: rect.width, h: rect.height };
+  };
 
-    if (cursorDisplayRef.current) {
-      cursorDisplayRef.current.textContent = `CURSOR: RA ${hoverRa.toFixed(4)}° · DEC ${hoverDec >= 0 ? '+' : ''}${hoverDec.toFixed(4)}°`;
+  const handlePointerDown = (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!canvasRef.current) return;
+    canvasRef.current.setPointerCapture?.(e.pointerId);
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointersRef.current.size === 2) {
+      const [p1, p2] = [...pointersRef.current.values()];
+      pinchRef.current = { dist: Math.hypot(p1.x - p2.x, p1.y - p2.y) || 1, fov };
+      setIsDragging(false);
+      return;
+    }
+    setIsDragging(true);
+    dragInfoRef.current = { startX: e.clientX, startY: e.clientY, startTime: Date.now() };
+    setDragStart({ x: e.clientX, y: e.clientY, ra, dec });
+  };
+
+  const handlePointerMove = (e) => {
+    if (!canvasRef.current) return;
+    const { x, y, w, h } = localPoint(e);
+    if (pointersRef.current.has(e.pointerId)) {
+      pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    if (e.pointerType === 'mouse' && cursorDisplayRef.current) {
+      const c = screenToSky(x, y, w, h);
+      cursorDisplayRef.current.textContent = `${c.ra.toFixed(4)}°, ${c.dec >= 0 ? '+' : ''}${c.dec.toFixed(4)}°`;
+    }
+
+    // Two-finger pinch zoom
+    if (pinchRef.current && pointersRef.current.size >= 2) {
+      const [p1, p2] = [...pointersRef.current.values()];
+      const dist = Math.hypot(p1.x - p2.x, p1.y - p2.y) || 1;
+      setFov(pinchRef.current.fov * (pinchRef.current.dist / dist));
+      return;
     }
 
     if (isDragging) {
+      const ppd = Math.min(w, h) / fov;
       const dx = e.clientX - dragStart.x;
       const dy = e.clientY - dragStart.y;
-
       const dragCosDec = Math.max(0.01, Math.abs(Math.cos((dragStart.dec * Math.PI) / 180)));
-      const newDec = Math.max(-90, Math.min(90, dragStart.dec + dy / pixelsPerDegree));
-      const newRa = (dragStart.ra + (dx / pixelsPerDegree) / dragCosDec + 360) % 360;
-
-      if (!dragRafRef.current) {
+      const newDec = Math.max(-90, Math.min(90, dragStart.dec + dy / ppd));
+      const newRa = (dragStart.ra + dx / ppd / dragCosDec + 360) % 360;
+      if (Math.hypot(dx, dy) > 4 && !dragRafRef.current) {
         dragRafRef.current = requestAnimationFrame(() => {
           dragRafRef.current = null;
           setPosition(newRa, newDec, targetName);
@@ -1546,396 +1703,239 @@ export default function InteractiveSkyEngine() {
       return;
     }
 
-    // Hit-testing for celestial target hover tooltip
-    let found = null;
-
-    // 1. Check Primary Celestial Targets (Planets, Moons, Anchors, Deep Sky)
-    for (const target of allCelestialTargets) {
-      const deltaRa = normalizeAngleDiff(target.ra - ra);
-      const sx = w / 2 - deltaRa * pixelsPerDegree * cosDec;
-      const sy = h / 2 - (target.dec - dec) * pixelsPerDegree;
-      const hitRadius = target.isPlanet ? 26 : 18;
-      if (Math.hypot(x - sx, y - sy) < hitRadius) {
-        found = {
-          ...target,
-          screenX: x,
-          screenY: y,
-          isBrightAnchor: target.mag < 4.5,
-        };
-        break;
-      }
-    }
-
-    // 2. Check Background / Deep-Field Stars
-    if (!found) {
-      for (const star of backgroundStars) {
-        if (star.mag > limitingMag + 0.5) continue;
-        const deltaRa = normalizeAngleDiff(star.ra - ra);
-        const sx = w / 2 - deltaRa * pixelsPerDegree * cosDec;
-        const sy = h / 2 - (star.dec - dec) * pixelsPerDegree;
-        if (Math.hypot(x - sx, y - sy) < 14) {
-          found = {
-            name: star.isDeepField ? `Infrared Source #J${star.ra.toFixed(2)}${star.dec >= 0 ? '+' : ''}${star.dec.toFixed(2)}` : `Star at (${star.ra.toFixed(2)}°, ${star.dec.toFixed(2)}°)`,
-            ra: star.ra,
-            dec: star.dec,
-            mag: star.mag,
-            type: star.type,
-            notes: star.isDeepField ? 'SPHEREx deep-field near-infrared point source (0.75-5.0µm)' : 'General catalog stellar source',
-            screenX: x,
-            screenY: y,
-            isBrightAnchor: (star.mag < 4.5),
-          };
-          break;
-        }
-      }
-    }
-
-    setHoveredStar(found);
+    if (e.pointerType === 'mouse') setHoveredStar(hitTest(x, y, w, h));
   };
 
-  const handleDoubleClick = (e) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const w = rect.width;
-    const h = rect.height;
-    const pixelsPerDegree = Math.min(w, h) / fov;
-    const cosDec = Math.cos((dec * Math.PI) / 180);
-    const safeCosDec = Math.max(0.01, Math.abs(cosDec));
-    const clickDec = Math.max(-90, Math.min(90, dec - (y - h / 2) / pixelsPerDegree));
-    const clickRa = (ra - (x - w / 2) / (pixelsPerDegree * safeCosDec) + 360) % 360;
+  const endPointer = (e, cancelled = false) => {
+    pointersRef.current.delete(e.pointerId);
+    if (pointersRef.current.size < 2) pinchRef.current = null;
+    if (pointersRef.current.size > 0) return; // still pinching or panning with another finger
 
-    // Slew and zoom in to target
-    setFov(Math.max(0.05, fov * 0.45));
-    if (hoveredStar) {
-      setPosition(hoveredStar.ra, hoveredStar.dec, hoveredStar.name);
-      setSelectedObject(hoveredStar);
-    } else {
-      setPosition(clickRa, clickDec, `Target (${clickRa.toFixed(4)}°, ${clickDec >= 0 ? '+' : ''}${clickDec.toFixed(4)}°)`);
-    }
-  };
-
-  const handleMouseUp = (e) => {
+    const wasDragging = isDragging;
     setIsDragging(false);
     if (dragRafRef.current) {
       cancelAnimationFrame(dragRafRef.current);
       dragRafRef.current = null;
     }
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (cancelled || !wasDragging || !canvasRef.current) return;
 
-    const dragDist = Math.hypot(e.clientX - dragInfoRef.current.startX, e.clientY - dragInfoRef.current.startY);
+    const moved = Math.hypot(e.clientX - dragInfoRef.current.startX, e.clientY - dragInfoRef.current.startY);
     const elapsed = Date.now() - dragInfoRef.current.startTime;
-
-    // Detect Click (not drag)
-    if (dragDist < 6 && elapsed < 350) {
-      if (hoveredStar) {
-        setPosition(hoveredStar.ra, hoveredStar.dec, hoveredStar.name);
-        setSelectedObject(hoveredStar);
+    if (moved < 6 && elapsed < 400) {
+      // A tap or click: select what is under the pointer, or recentre on empty sky.
+      const { x, y, w, h } = localPoint(e);
+      const hit = hitTest(x, y, w, h);
+      if (hit) {
+        setPosition(hit.ra, hit.dec, hit.name);
+        setSelectedObject(hit);
+        if (e.pointerType !== 'mouse') setHoveredStar(hit);
       } else {
-        const rect = canvas.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
-        const w = rect.width;
-        const h = rect.height;
-        const pixelsPerDegree = Math.min(w, h) / fov;
-        const cosDec = Math.cos((dec * Math.PI) / 180);
-        const clickDec = dec - (y - h / 2) / pixelsPerDegree;
-        const clickRa = (ra - (x - w / 2) / (pixelsPerDegree * cosDec) + 360) % 360;
-        setPosition(clickRa, clickDec, `Target (${clickRa.toFixed(4)}°, ${clickDec >= 0 ? '+' : ''}${clickDec.toFixed(4)}°)`);
+        const c = screenToSky(x, y, w, h);
+        setPosition(c.ra, c.dec, null);
+        setHoveredStar(null);
       }
     }
   };
+
+  const handleDoubleClick = (e) => {
+    if (!canvasRef.current) return;
+    const { x, y, w, h } = localPoint(e);
+    const hit = hitTest(x, y, w, h);
+    setFov(Math.max(0.05, fov * 0.45));
+    if (hit) {
+      setPosition(hit.ra, hit.dec, hit.name);
+      setSelectedObject(hit);
+    } else {
+      const c = screenToSky(x, y, w, h);
+      setPosition(c.ra, c.dec, null);
+    }
+  };
+
+  // Scale bar: the largest "round" angle that fits in ~22% of the width.
+  const scaleBar = useMemo(() => {
+    if (!viewSize.w) return null;
+    const ppd = Math.min(viewSize.w, viewSize.h) / fov;
+    const maxPx = Math.max(60, viewSize.w * 0.22);
+    const steps = [1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 18000, 36000, 72000, 108000];
+    let pick = steps[0];
+    for (const s of steps) if ((s / 3600) * ppd <= maxPx) pick = s;
+    return { px: (pick / 3600) * ppd, label: formatAngle(pick) };
+  }, [viewSize, fov]);
+
+  const hoverPos = hoveredStar
+    ? {
+        left: Math.min(Math.max(8, viewSize.w - 300), Math.max(8, hoveredStar.screenX + 16)),
+        top: Math.min(Math.max(8, viewSize.h - 210), Math.max(8, hoveredStar.screenY - 16)),
+      }
+    : null;
+
+  const surveys = [
+    { id: 'spherex', label: 'SPHEREx', desc: 'SPHEREx near-infrared, 102 channels (0.75–5.0 µm)' },
+    { id: 'wise', label: 'WISE', desc: 'Wide-field Infrared Survey Explorer (3.4–22 µm)' },
+    { id: '2mass', label: '2MASS', desc: 'Two Micron All Sky Survey (J, H, Ks)' },
+    { id: 'dss', label: 'DSS', desc: 'Digitized Sky Survey (visible light)' },
+  ];
+
+  const fovPresets = [
+    { label: '90°', value: 90, tip: 'All-sky dome' },
+    { label: '35°', value: 35, tip: 'Whole constellations' },
+    { label: '10°', value: 10, tip: 'Wide field' },
+    { label: '1.2°', value: 1.2, tip: 'Deep-sky framing' },
+    { label: '0.25°', value: 0.25, tip: 'Planetary disks and moons' },
+    { label: '0.05°', value: 0.05, tip: 'Highest magnification' },
+  ];
+
+  const toggles = [
+    { on: showMoversOverlay, onClick: toggleMoversOverlay, icon: Scan, label: 'Mover markers', key: 'M', tip: 'Rings and motion vectors on candidate moving sources.' },
+    { on: showGrid, onClick: toggleGrid, icon: Grid, label: 'Coordinate grid', key: 'G', tip: 'J2000 right ascension and declination grid.' },
+    { on: showConstellations, onClick: toggleConstellations, icon: Sparkles, label: 'Constellations', key: 'C', tip: 'Constellation figures (shown when the field is wider than 3.5°).' },
+    { on: showEyepieceFrame, onClick: () => setShowEyepieceFrame(!showEyepieceFrame), icon: Eye, label: 'Eyepiece mask', tip: 'Circular telescope eyepiece vignette.' },
+  ];
 
   return (
     <div
       data-tour="sky-canvas"
       ref={containerRef}
       className="relative w-full h-full select-none overflow-hidden bg-lab-50 dark:bg-space-950 font-sans"
-      onMouseDown={handleMouseDown}
-      onMouseMove={handleMouseMove}
-      onMouseUp={handleMouseUp}
-      onMouseLeave={handleMouseUp}
     >
       <canvas
         ref={canvasRef}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={(e) => endPointer(e)}
+        onPointerCancel={(e) => endPointer(e, true)}
+        onPointerLeave={(e) => {
+          if (e.pointerType === 'mouse') setHoveredStar(null);
+        }}
         onDoubleClick={handleDoubleClick}
-        className="block w-full h-full cursor-crosshair touch-none"
+        tabIndex={0}
+        role="img"
+        aria-label={`Sky view centred on ${targetName}, field of view ${fov.toFixed(2)} degrees. Drag or use arrow keys to pan, scroll or plus and minus to zoom.`}
+        className={`block w-full h-full touch-none outline-none ${isDragging ? 'cursor-grabbing' : 'cursor-crosshair'}`}
       />
 
-      {/* Interactive Star Hover HUD Card */}
-      {hoveredStar && !isDragging && (
-        <div
-          style={{
-            left: `${Math.min(window.innerWidth - 330, Math.max(10, hoveredStar.screenX + 16))}px`,
-            top: `${Math.min(window.innerHeight - 200, Math.max(20, hoveredStar.screenY - 20))}px`,
-          }}
-          className="absolute pointer-events-none z-30 p-3 rounded-2xl bg-sand-50/98 dark:bg-space-900/98 border border-ocean-500/40 shadow-2xl backdrop-blur-xl max-w-xs text-xs select-none animate-in fade-in zoom-in-95"
-        >
-          <div className="flex items-center justify-between gap-2 mb-1.5">
-            <span className="font-bold text-slate-900 dark:text-white font-mono flex items-center gap-1.5 truncate">
-              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" /> {hoveredStar.name}
-            </span>
-            <span className="px-1.5 py-0.5 rounded bg-ocean-500/10 text-ocean-700 dark:text-ocean-300 font-mono text-[9px] font-bold shrink-0">
-              {hoveredStar.category || hoveredStar.type || 'Object'}
-            </span>
+      {/* Hover / tap card */}
+      {hoveredStar && !isDragging && hoverPos && (
+        <div style={hoverPos} className="absolute pointer-events-none z-30 w-[280px] p-3 rounded-2xl surface-raised text-xs animate-in">
+          <div className="flex items-start justify-between gap-2 mb-1.5">
+            <span className="font-semibold text-[13px] text-slate-900 dark:text-white leading-tight">{hoveredStar.name}</span>
+            <span className="badge-ocean shrink-0">{hoveredStar.category || hoveredStar.type || 'Object'}</span>
           </div>
-          <div className="space-y-1 font-mono text-[10px] text-slate-600 dark:text-sand-200">
-            <div>Coordinates: RA {hoveredStar.ra.toFixed(4)}° · Dec {hoveredStar.dec.toFixed(4)}°</div>
+          <div className="space-y-0.5 font-mono text-[11px] text-slate-600 dark:text-slate-300">
             <div>
-              Brightness: Mag {hoveredStar.mag !== undefined ? hoveredStar.mag.toFixed(2) : 'N/A'} {hoveredStar.isPlanet ? '(Solar System Body)' : hoveredStar.mag < 3 ? '(Naked-Eye Optical Anchor)' : '(Infrared Source)'}
+              {hoveredStar.ra.toFixed(4)}°, {hoveredStar.dec >= 0 ? '+' : ''}
+              {hoveredStar.dec.toFixed(4)}°
             </div>
-            {hoveredStar.diameter_km && (
-              <div className="text-cyan-700 dark:text-cyan-300">
-                Diameter: {hoveredStar.diameter_km.toLocaleString()} km
-              </div>
-            )}
-            {hoveredStar.surface_temp_c !== undefined && (
-              <div className="text-amber-700 dark:text-amber-300">
-                Temp: {hoveredStar.surface_temp_c > 0 ? `+${hoveredStar.surface_temp_c}` : hoveredStar.surface_temp_c}°C
-              </div>
-            )}
-            {hoveredStar.notes && (
-              <div className="text-slate-600 dark:text-slate-300 pt-0.5 border-t border-sand-200 dark:border-white/10">
-                {hoveredStar.notes}
-              </div>
-            )}
-            {hoveredStar.isBrightAnchor && !hoveredStar.isPlanet && (
-              <div className="text-[10px] text-ocean-800 dark:text-ocean-200 bg-ocean-500/15 border border-ocean-500/30 p-1.5 rounded-lg mt-1 font-sans leading-tight">
-                <strong>Optical Diffraction:</strong> Spikes caused by light diffraction around the telescope secondary mirror spider supports.
-              </div>
-            )}
+            {Number.isFinite(hoveredStar.mag) && <div>mag {hoveredStar.mag.toFixed(1)}</div>}
+            {hoveredStar.diameter_km && <div>Ø {Number(hoveredStar.diameter_km).toLocaleString()} km</div>}
           </div>
-          <div className="mt-2 text-[10px] font-sans text-ocean-600 dark:text-ocean-400 font-semibold flex items-center gap-1">
-            <span>Click to select and lock reticle</span>
-          </div>
+          {(hoveredStar.notes || hoveredStar.desc) && (
+            <p className="mt-1.5 pt-1.5 border-t border-sand-200 dark:border-white/10 text-[11.5px] leading-snug text-slate-600 dark:text-slate-300 line-clamp-3">
+              {hoveredStar.notes || hoveredStar.desc}
+            </p>
+          )}
+          <div className="mt-1.5 text-[11px] font-semibold text-ocean-700 dark:text-ocean-300">Click to centre · double-click to zoom</div>
         </div>
       )}
 
-      {/* Top Left: Mission HUD & Survey Switcher */}
-      <div className="absolute top-3 left-3 flex flex-col gap-2 z-10 pointer-events-auto">
-        <div data-tour="survey-switcher" className="relative z-20 flex items-center gap-1 p-1 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-300 dark:border-white/10 shadow-xl backdrop-blur-md">
-          <span className="text-[10px] font-mono uppercase tracking-widest text-slate-500 dark:text-slate-400 px-2 font-bold">
-            SURVEY:
-          </span>
-          {[
-            { id: 'spherex', label: 'SPHEREx NIR', desc: '102 Near-Infrared Bands (0.75-5.0µm)' },
-            { id: 'wise', label: 'WISE Mid-IR', desc: 'Wide-field Infrared Survey Explorer (3.4-22µm)' },
-            { id: '2mass', label: '2MASS', desc: 'Two Micron All Sky Survey (J, H, Ks)' },
-            { id: 'dss', label: 'DSS Optical', desc: 'Digitized Sky Survey (Visible Spectrum)' },
-          ].map((s) => (
-            <Tooltip key={s.id} content={s.desc} tag={s.label} position="bottom">
-              <button
-                onClick={() => setSurveyLayer(s.id)}
-                className={`px-2.5 py-1 text-xs font-mono rounded-lg transition-all duration-200 ${surveyLayer === s.id
-                    ? 'bg-cyan-500 text-slate-950 font-bold shadow-hud-glow'
-                    : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5'
-                  }`}
-              >
-                {s.label}
+      {/* ── Top HUD ── */}
+      <div className="absolute inset-x-3 top-3 z-10 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
+        <div className="flex flex-col items-start gap-2 min-w-0">
+          <div data-tour="survey-switcher" className="seg hud pointer-events-auto !bg-white/90 dark:!bg-space-950/75" role="group" aria-label="Survey layer">
+            {surveys.map((sv) => (
+              <Tooltip key={sv.id} content={sv.desc} tag="SURVEY" position="bottom-right">
+                <button type="button" onClick={() => setSurveyLayer(sv.id)} aria-pressed={surveyLayer === sv.id} className="seg-btn !px-2 !py-1 !text-[11.5px]">
+                  {sv.label}
+                </button>
+              </Tooltip>
+            ))}
+          </div>
+
+          <div className="hud hidden md:flex items-center gap-2.5 px-3 py-1.5 font-mono text-[11px] text-slate-600 dark:text-slate-300">
+            <span>FOV {fov < 1 ? fov.toFixed(3) : fov.toFixed(2)}°</span>
+            <span className="text-slate-300 dark:text-slate-600">|</span>
+            <span title="Faintest stars drawn at this zoom">lim {limitingMag.toFixed(1)} mag</span>
+            <span className="text-slate-300 dark:text-slate-600">|</span>
+            <span className="text-amber-700 dark:text-amber-300">
+              CH {activeChannel} · {channelToWavelength(activeChannel).toFixed(2)} µm
+            </span>
+            {showConstellations && fov < 3.5 && <span className="hidden xl:inline text-slate-400">· zoom out for constellations</span>}
+          </div>
+
+          <button type="button" onClick={openNavigator} className="pointer-events-auto hud inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200 hover:border-amber-500/50">
+            <Orbit className="w-3.5 h-3.5 text-amber-500" />
+            Planets &amp; systems
+          </button>
+        </div>
+
+        <div data-tour="sky-controls" className="hud pointer-events-auto ml-auto flex items-center gap-0.5 p-1">
+          <Tooltip content="Overlay real survey imagery from NASA SkyView (needs the backend)." tag="REAL SKY" position="bottom-left">
+            <button type="button" onClick={() => setShowRealImagery(!showRealImagery)} aria-pressed={showRealImagery} className="seg-btn !px-2 !py-1 !text-[11.5px]">
+              <Camera className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{isImageryLoading ? 'Loading…' : 'Real sky'}</span>
+            </button>
+          </Tooltip>
+          <Tooltip content="Blink comparator: flip between epoch A and B so moving sources jump while stars stay still." tag="BLINK" shortcut="Space" position="bottom-left">
+            <button type="button" onClick={() => setIsBlinking(!isBlinking)} aria-pressed={isBlinking} className="seg-btn seg-btn-amber !px-2 !py-1 !text-[11.5px]">
+              {isBlinking ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">Blink</span>
+              {isBlinking && <span className="font-mono">{blinkEpoch}</span>}
+            </button>
+          </Tooltip>
+          <span className="w-px h-5 mx-0.5 bg-sand-300 dark:bg-white/10" />
+          {toggles.map(({ on, onClick, icon: Icon, label, key, tip }) => (
+            <Tooltip key={label} content={tip} tag={label.toUpperCase()} shortcut={key} position="bottom-left">
+              <button type="button" onClick={onClick} aria-pressed={on} aria-label={label} className="icon-btn">
+                <Icon className="w-4 h-4" />
               </button>
             </Tooltip>
           ))}
+          <span className="w-px h-5 mx-0.5 bg-sand-300 dark:bg-white/10" />
+          <Tooltip content="Zoom in" tag="ZOOM" shortcut="+" position="bottom-left">
+            <button type="button" onClick={() => setFov(fov * 0.75)} className="icon-btn" aria-label="Zoom in">
+              <ZoomIn className="w-4 h-4" />
+            </button>
+          </Tooltip>
+          <Tooltip content="Zoom out" tag="ZOOM" shortcut="−" position="bottom-left">
+            <button type="button" onClick={() => setFov(fov * 1.33)} className="icon-btn" aria-label="Zoom out">
+              <ZoomOut className="w-4 h-4" />
+            </button>
+          </Tooltip>
+          <Tooltip content="Reset to the standard 1.2° field" tag="RESET" position="bottom-left">
+            <button type="button" onClick={() => setFov(1.2)} className="icon-btn" aria-label="Reset zoom">
+              <Crosshair className="w-4 h-4" />
+            </button>
+          </Tooltip>
         </div>
+      </div>
 
-        <div className="flex items-center gap-3 px-3 py-1.5 rounded-lg bg-white/90 dark:bg-slate-900/80 border border-slate-300 dark:border-white/10 shadow-lg backdrop-blur-md text-[11px] font-mono text-slate-700 dark:text-slate-300">
-          <span className="flex items-center gap-1.5 text-cyan-600 dark:text-cyan-400">
-            <span className="w-1.5 h-1.5 rounded-full bg-cyan-500 dark:bg-cyan-400 animate-pulse" />
-            LIVE ORBIT
-          </span>
-          <span className="text-slate-400 dark:text-slate-500">|</span>
-          <span>FOV: {fov.toFixed(2)}°</span>
-          <span className="text-slate-400 dark:text-slate-500">|</span>
-          <span className="text-cyan-600 dark:text-cyan-300">LIMIT: {limitingMag.toFixed(1)}mᵥ</span>
-          <span className="text-slate-400 dark:text-slate-500">|</span>
-          <span className="text-amber-600 dark:text-amber-400">CH {activeChannel} (2.3µm)</span>
-          {showConstellations && fov < 5.0 && (
-            <>
-              <span className="text-slate-400 dark:text-slate-500">|</span>
-              <span className="text-slate-500 dark:text-slate-400 text-[10px]">
-                Constellations: Zoom Out (&gt;5°)
-              </span>
-            </>
+      {/* ── Bottom HUD ── */}
+      <div className="absolute inset-x-3 bottom-3 z-10 flex items-end justify-between gap-2 pointer-events-none">
+        <div className="hud px-3 py-2 min-w-0 max-w-[40%] hidden sm:block">
+          {scaleBar && (
+            <div className="flex items-center gap-2 font-mono text-[11px] text-slate-700 dark:text-slate-200">
+              <span className="relative h-2 border-x-2 border-b-2 border-ocean-600 dark:border-ocean-300" style={{ width: `${scaleBar.px}px` }} aria-hidden="true" />
+              <span>{scaleBar.label}</span>
+            </div>
           )}
+          <div className="mt-1 text-[11.5px] font-semibold text-slate-900 dark:text-white truncate hidden md:block">{targetName}</div>
         </div>
 
-        {/* Quick Cosmic Worlds & Systems Navigator Pill */}
-        <button
-          onClick={openNavigator}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-xs font-mono font-bold text-amber-800 dark:text-amber-300 shadow-md backdrop-blur-md transition-all duration-200 pointer-events-auto w-fit"
-        >
-          <Orbit className="w-3.5 h-3.5 text-amber-500 animate-spin-slow" />
-          <span>Explore Planets & Systems</span>
-        </button>
-      </div>
-
-      {/* Top Right: Observatory Controls (Blink, Real Imagery, Grid, Zoom) */}
-      <div data-tour="sky-controls" className="absolute top-3 right-3 flex items-center gap-1.5 p-1 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-300 dark:border-white/10 shadow-xl backdrop-blur-md z-10 pointer-events-auto">
-        <Tooltip
-          content="Toggle authentic NASA Goddard SkyView deep-space survey imagery underlay."
-          tag="REAL IMAGERY"
-          position="bottom"
-        >
-          <button
-            onClick={() => setShowRealImagery(!showRealImagery)}
-            className={`flex items-center gap-1 px-2.5 py-1.5 text-xs font-mono font-semibold rounded-lg transition-all duration-200 ${showRealImagery
-                ? 'bg-cyan-500 text-slate-950 font-bold shadow-hud-glow'
-                : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5'
-              }`}
-          >
-            <Camera className="w-3.5 h-3.5" />
-            <span>{isImageryLoading ? 'LOADING...' : 'REAL SKY'}</span>
-          </button>
-        </Tooltip>
-
-        <div className="w-px h-5 bg-slate-300 dark:bg-white/10" />
-
-        <Tooltip
-          content="Blink Comparator: Rapidly alternates between Epoch A & B to isolate moving objects (asteroids, brown dwarfs, Planet X candidates)."
-          tag="BLINK ENGINE"
-          shortcut="Space"
-          position="bottom"
-        >
-          <button
-            onClick={() => setIsBlinking(!isBlinking)}
-            className={`flex items-center gap-1 px-3 py-1.5 text-xs font-mono font-semibold rounded-lg transition-all duration-200 ${isBlinking
-                ? 'bg-amber-500 text-slate-950 shadow-amber-glow animate-pulse'
-                : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5'
-              }`}
-          >
-            {isBlinking ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-            <span>BLINK ({blinkEpoch})</span>
-          </button>
-        </Tooltip>
-
-        <div className="w-px h-5 bg-slate-300 dark:bg-white/10" />
-
-        <Tooltip content="Toggle candidate mover identification rings and proper-motion displacement vectors (arcsec shift between epochs)." tag="MOVERS" shortcut="M" position="bottom-left">
-          <button
-            onClick={toggleMoversOverlay}
-            className={`p-1.5 rounded-lg transition-colors ${showMoversOverlay
-                ? 'text-amber-600 dark:text-amber-400 bg-amber-500/10'
-                : 'text-slate-500 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5'
-              }`}
-          >
-            <Scan className="w-4 h-4" />
-          </button>
-        </Tooltip>
-
-        <Tooltip content="Toggle J2000 Equatorial coordinate gridlines with RA (hours/deg) and Declination (°)." tag="GRID" shortcut="G" position="bottom-left">
-          <button
-            onClick={toggleGrid}
-            className={`p-1.5 rounded-lg transition-colors ${showGrid
-                ? 'text-cyan-600 dark:text-cyan-400 bg-cyan-500/10'
-                : 'text-slate-500 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5'
-              }`}
-          >
-            <Grid className="w-4 h-4" />
-          </button>
-        </Tooltip>
-
-        <Tooltip content="Toggle IAU constellation boundaries, asterism vectors, and celestial navigational lore (Orion, Ursa Major, Cassiopeia, Ophiuchus)." tag="CONSTELLATIONS" shortcut="C" position="bottom-left">
-          <button
-            onClick={toggleConstellations}
-            className={`p-1.5 rounded-lg transition-colors ${showConstellations
-                ? 'text-cyan-600 dark:text-cyan-400 bg-cyan-500/10'
-                : 'text-slate-500 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5'
-              }`}
-          >
-            <Sparkles className="w-4 h-4" />
-          </button>
-        </Tooltip>
-
-        <Tooltip content="Magnify celestial reticle (narrow FOV down to 0.05° deep field). Increases limiting magnitude to 18.0 mv." tag="ZOOM IN" shortcut="+" position="bottom-left">
-          <button
-            onClick={() => setFov(fov * 0.75)}
-            className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 rounded-lg transition-colors"
-          >
-            <ZoomIn className="w-4 h-4" />
-          </button>
-        </Tooltip>
-
-        <Tooltip content="Widen observatory aperture (up to 95° all-sky constellation perspective)." tag="ZOOM OUT" shortcut="-" position="bottom-left">
-          <button
-            onClick={() => setFov(Math.min(95.0, fov * 1.33))}
-            className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 rounded-lg transition-colors"
-          >
-            <ZoomOut className="w-4 h-4" />
-          </button>
-        </Tooltip>
-
-        <Tooltip content="Reset optical field of view to standard 1.20° observatory target framing." tag="RESET" position="bottom-left">
-          <button
-            onClick={() => setFov(1.2)}
-            className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 rounded-lg transition-colors"
-          >
-            <Crosshair className="w-4 h-4" />
-          </button>
-        </Tooltip>
-
-        <div className="w-px h-5 bg-slate-300 dark:bg-white/10" />
-
-        <Tooltip content="Toggle realistic circular telescope eyepiece barrel mask & vignette frame." tag="EYEPIECE" position="bottom-left">
-          <button
-            onClick={() => setShowEyepieceFrame(!showEyepieceFrame)}
-            className={`p-1.5 rounded-lg transition-colors ${showEyepieceFrame
-                ? 'text-cyan-600 dark:text-cyan-400 bg-cyan-500/10'
-                : 'text-slate-500 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5'
-              }`}
-          >
-            <Eye className="w-4 h-4" />
-          </button>
-        </Tooltip>
-      </div>
-
-      {/* Bottom Center: Magnification Presets Bar */}
-      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1 p-1 rounded-xl bg-white/90 dark:bg-slate-900/85 border border-slate-300 dark:border-white/10 shadow-2xl backdrop-blur-md z-10 pointer-events-auto">
-        <span className="text-[9px] font-mono uppercase tracking-widest text-slate-500 dark:text-slate-400 px-2 font-bold hidden sm:inline">
-          FOV:
-        </span>
-        {[
-          { label: '90° ALL-SKY', fovVal: 90.0, tip: 'True wide all-sky dome & constellation perspective' },
-          { label: '35° CONSTELLATION', fovVal: 35.0, tip: 'Full constellation asterisms & star cloud context' },
-          { label: '10° WIDE', fovVal: 10.0, tip: 'Constellation asterism & wide starfield' },
-          { label: '1.2° DEEP SKY', fovVal: 1.2, tip: 'Standard deep-sky telescope framing' },
-          { label: '0.25° PLANET', fovVal: 0.25, tip: 'Planetary disk magnification & moon systems' },
-          { label: '0.05° ULTRA', fovVal: 0.05, tip: 'Ultra-high resolution surface & ring inspection' },
-        ].map((p) => {
-          const isActive = Math.abs(fov - p.fovVal) < 0.04;
-          return (
-            <Tooltip key={p.label} content={p.tip} position="top">
-              <button
-                onClick={() => setFov(p.fovVal)}
-                className={`px-2 py-1 text-[10px] font-mono rounded-lg transition-all duration-200 whitespace-nowrap ${isActive
-                    ? 'bg-cyan-500 text-slate-950 font-bold shadow-hud-glow'
-                    : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5'
-                  }`}
-              >
-                {p.label}
-              </button>
-            </Tooltip>
-          );
-        })}
-      </div>
-
-      {/* Bottom Left: Reticle Center Coordinates Readout */}
-      <div className="absolute bottom-12 left-3 p-2 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-300 dark:border-white/10 shadow-lg backdrop-blur-md font-mono text-[11px] z-10 pointer-events-none hidden md:block">
-        <div className="text-[9px] uppercase tracking-widest text-slate-500 dark:text-slate-400 font-bold mb-1">
-          CENTER TARGET
+        <div className="seg hud pointer-events-auto !bg-white/90 dark:!bg-space-950/75 mx-auto sm:mx-0" role="group" aria-label="Field of view presets">
+          {fovPresets.map((p) => (
+            <button key={p.label} type="button" title={p.tip} onClick={() => setFov(p.value)} aria-pressed={Math.abs(fov - p.value) / p.value < 0.03} className="seg-btn !px-2 !py-1 font-mono !text-[11.5px]">
+              {p.label}
+            </button>
+          ))}
         </div>
-        <div className="flex items-center gap-3">
-          <span className="font-bold text-slate-900 dark:text-white">{targetName || 'Custom Field'}</span>
-          <span className="text-slate-400">|</span>
-          <span className="text-cyan-600 dark:text-cyan-400">RA: {ra.toFixed(4)}°</span>
-          <span className="text-cyan-600 dark:text-cyan-400">DEC: {dec >= 0 ? '+' : ''}{dec.toFixed(4)}°</span>
-        </div>
-      </div>
 
-      {/* Bottom Right: Cursor Coordinates Readout */}
-      <div className="absolute bottom-3 right-3 px-3 py-2 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-300 dark:border-white/10 shadow-xl backdrop-blur-md font-mono text-[11px] text-slate-500 dark:text-slate-400 z-10 pointer-events-none">
-        <span ref={cursorDisplayRef}>CURSOR: RA {ra.toFixed(4)}° · DEC {dec >= 0 ? '+' : ''}{dec.toFixed(4)}°</span>
+        <div className="hud px-3 py-2 font-mono text-[11px] text-slate-500 dark:text-slate-400 hidden lg:block">
+          <span className="text-slate-400">cursor </span>
+          <span ref={cursorDisplayRef} className="text-slate-700 dark:text-slate-200">
+            {ra.toFixed(4)}°, {dec >= 0 ? '+' : ''}
+            {dec.toFixed(4)}°
+          </span>
+        </div>
       </div>
     </div>
   );

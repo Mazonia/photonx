@@ -1,217 +1,195 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  AreaChart,
+  ComposedChart,
   Area,
+  Line,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip as RechartsTooltip,
   ResponsiveContainer,
   ReferenceLine,
+  ReferenceArea,
 } from 'recharts';
-import Tooltip from './Tooltip';
-import { Info, Download } from 'lucide-react';
+import useStore from '../store/useStore';
+import { SPHEREX_BANDS } from '../lib/spherex';
+import { downloadFile, slugify } from './ui';
+import { Download, Table2 } from 'lucide-react';
 
-// Key molecular lines mapped by SPHEREx
-const MOLECULAR_LINES = [
-  { wl: 1.4, name: 'H₂O Ice', desc: 'Water ice absorption band' },
-  { wl: 2.3, name: 'CO', desc: 'Carbon Monoxide absorption' },
-  { wl: 3.0, name: 'H₂O 3µm', desc: 'Major interstellar water ice feature' },
-  { wl: 3.3, name: 'PAH / Organics', desc: 'Polycyclic Aromatic Hydrocarbons (Biogenic Precursors)' },
-  { wl: 4.27, name: 'CO₂ Ice', desc: 'Solid carbon dioxide ice' },
-  { wl: 4.67, name: 'CO Ice', desc: 'Interstellar carbon monoxide ice' },
+// Diagnostic features SPHEREx resolves (microns).
+const FEATURES = [
+  { wl: 1.4, name: 'H₂O 1.4', desc: 'Water vapour / ice overtone band' },
+  { wl: 1.66, name: 'CH₄ 1.66', desc: 'Methane overtone: deep in T and Y brown dwarfs and giant planets' },
+  { wl: 2.3, name: 'CO 2.3', desc: 'CO first-overtone bandhead in cool stars' },
+  { wl: 3.05, name: 'H₂O ice', desc: '3.05 µm water-ice stretch, the strongest interstellar ice feature' },
+  { wl: 3.3, name: 'PAH / CH₄', desc: '3.3 µm aromatic C-H stretch (PAH) and methane fundamental' },
+  { wl: 4.27, name: 'CO₂ ice', desc: 'CO₂ asymmetric stretch in ice mantles and planetary atmospheres' },
+  { wl: 4.67, name: 'CO 4.67', desc: 'CO fundamental: ice in clouds, gas in brown dwarf atmospheres' },
 ];
 
-export default function SpectrumPlot({ data, compareData, epochA, epochB }) {
-  const [showDataTable, setShowDataTable] = useState(false);
-  const [selectedFeature, setSelectedFeature] = useState(null);
+function useChartTheme() {
+  const theme = useStore((s) => s.theme);
+  return theme === 'dark'
+    ? { grid: 'rgba(255,255,255,0.06)', axis: '#94a3b8', a: '#4DAEA2', b: '#E2BD82', band: 'rgba(255,255,255,0.025)', marker: '#E2BD82', cursor: 'rgba(77,174,162,0.6)' }
+    : { grid: 'rgba(15,23,42,0.08)', axis: '#64748b', a: '#20655E', b: '#B88746', band: 'rgba(110,86,62,0.05)', marker: '#B88746', cursor: 'rgba(32,101,94,0.6)' };
+}
 
-  if (!data || data.length === 0) return null;
+function ChartTooltip({ active, payload, label, epochA, epochB, unit }) {
+  if (!active || !payload?.length) return null;
+  const row = payload[0]?.payload;
+  return (
+    <div className="px-3 py-2 rounded-xl surface-raised text-xs font-mono">
+      <div className="font-bold text-slate-900 dark:text-white mb-1">
+        λ {Number(label).toFixed(3)} µm <span className="font-normal text-slate-500">· CH {row?.channel}</span>
+      </div>
+      <div className="text-ocean-700 dark:text-ocean-300">
+        {epochA}: {row?.flux} {row?.fluxErr ? `± ${row.fluxErr}` : ''} {unit}
+      </div>
+      {row?.fluxB !== undefined && (
+        <div className="text-amber-700 dark:text-amber-300">
+          {epochB}: {row.fluxB} {unit}
+        </div>
+      )}
+    </div>
+  );
+}
 
-  const chartData = data.map((point, i) => ({
-    wavelength: Number(point.wavelength_um.toFixed(3)),
-    flux: Number(point.flux.toFixed(4)),
-    fluxErr: point.flux_err ? Number(point.flux_err.toFixed(4)) : null,
-    ...(compareData && compareData[i] ? { fluxB: Number(compareData[i].flux.toFixed(4)) } : {}),
-  }));
+export default function SpectrumPlot({ data, compareData, epochA, epochB, targetName, activeChannel, onSelectChannel, unit = 'MJy/sr' }) {
+  const [feature, setFeature] = useState(null);
+  const [showTable, setShowTable] = useState(false);
+  const c = useChartTheme();
+
+  const chartData = useMemo(
+    () =>
+      (data || []).map((p, i) => {
+        const err = Number.isFinite(p.flux_err) ? p.flux_err : 0;
+        const row = {
+          channel: p.channel ?? i,
+          wavelength: Number(p.wavelength_um.toFixed(4)),
+          flux: Number(p.flux.toFixed(4)),
+          fluxErr: err ? Number(err.toFixed(4)) : null,
+          errBand: [Number((p.flux - err).toFixed(4)), Number((p.flux + err).toFixed(4))],
+        };
+        if (compareData && compareData[i]) row.fluxB = Number(compareData[i].flux.toFixed(4));
+        return row;
+      }),
+    [data, compareData]
+  );
+
+  if (!chartData.length) return null;
+
+  const activeWl = chartData.find((r) => r.channel === activeChannel)?.wavelength;
 
   const exportCSV = () => {
-    let csv = 'channel,wavelength_um,flux_mjy_sr,flux_err\n';
-    data.forEach((p) => {
-      csv += `${p.channel},${p.wavelength_um},${p.flux},${p.flux_err || 0}\n`;
-    });
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `SPHEREx_Spectrum_102bands.csv`;
-    a.click();
-  };
-
-  const CustomTooltip = ({ active, payload, label }) => {
-    if (!active || !payload?.length) return null;
-    return (
-      <div className="p-2.5 rounded-xl bg-slate-950/95 dark:bg-slate-900/95 light:bg-white text-slate-100 dark:text-slate-100 light:text-slate-900 border border-cyan-500/30 shadow-2xl backdrop-blur-md font-mono text-xs">
-        <div className="text-cyan-400 font-bold mb-1">
-          λ = {Number(label).toFixed(3)} µm
-        </div>
-        <div className="space-y-1">
-          {payload.map((entry, i) => (
-            <div key={i} className="flex items-center justify-between gap-3 text-[11px]">
-              <span className="flex items-center gap-1.5 text-slate-400">
-                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: entry.color }} />
-                {entry.name}:
-              </span>
-              <span className="font-bold text-white dark:text-white light:text-slate-900">
-                {entry.value} MJy/sr
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-    );
+    const header = ['channel', 'wavelength_um', `flux_${epochA}`, 'flux_err', ...(compareData ? [`flux_${epochB}`] : [])];
+    const rows = chartData.map((r) => [r.channel, r.wavelength, r.flux, r.fluxErr ?? '', ...(compareData ? [r.fluxB ?? ''] : [])]);
+    const csv = [`# PhotonX spectrum: ${targetName || 'target'} (${unit})`, header.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    downloadFile(`photonx-spectrum-${slugify(targetName)}.csv`, csv, 'text/csv;charset=utf-8');
   };
 
   return (
     <div className="w-full">
-      {/* Header with Molecular Features pills */}
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-[10px] font-mono text-slate-400 uppercase tracking-widest">
-            Key Ices & Bands:
-          </span>
-          {MOLECULAR_LINES.map((m) => (
-            <Tooltip key={m.name} content={m.desc} tag={`${m.wl} µm`}>
-              <button
-                onClick={() => setSelectedFeature(selectedFeature === m.wl ? null : m.wl)}
-                className={`px-1.5 py-0.5 rounded text-[9px] font-mono transition-colors ${
-                  selectedFeature === m.wl
-                    ? 'bg-amber-400 text-slate-950 font-bold shadow-sm'
-                    : 'bg-white/5 dark:bg-white/5 light:bg-slate-100 text-slate-400 hover:text-white dark:hover:text-white light:hover:text-slate-900'
-                }`}
-              >
-                {m.name}
-              </button>
-            </Tooltip>
-          ))}
-        </div>
-
-        <Tooltip content="Export raw 102-band calibrated spectral flux to CSV" tag="DATA EXPORT">
-          <button
-            onClick={exportCSV}
-            className="flex items-center gap-1 text-[10px] font-mono text-cyan-400 hover:underline"
-          >
-            <Download className="w-3 h-3" />
-            <span>CSV</span>
-          </button>
-        </Tooltip>
-      </div>
-
-      {/* Chart */}
-      <div className="h-44 w-full">
+      <div className="h-56 w-full -ml-2">
         <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={chartData} margin={{ top: 8, right: 12, bottom: 0, left: -10 }}>
-            <defs>
-              <linearGradient id="spectrumGradientA" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#06B6D4" stopOpacity={0.4} />
-                <stop offset="95%" stopColor="#06B6D4" stopOpacity={0.0} />
-              </linearGradient>
-              <linearGradient id="spectrumGradientB" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#F59E0B" stopOpacity={0.3} />
-                <stop offset="95%" stopColor="#F59E0B" stopOpacity={0.0} />
-              </linearGradient>
-            </defs>
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+          <ComposedChart
+            data={chartData}
+            margin={{ top: 14, right: 8, bottom: 4, left: 0 }}
+            onClick={(e) => {
+              const ch = e?.activePayload?.[0]?.payload?.channel;
+              if (onSelectChannel && Number.isInteger(ch)) onSelectChannel(ch);
+            }}
+          >
+            {/* Alternate shading marks the six detector bands. */}
+            {SPHEREX_BANDS.map((b, i) =>
+              i % 2 === 0 ? <ReferenceArea key={b.band} x1={b.min} x2={b.max} fill={c.band} strokeOpacity={0} ifOverflow="hidden" /> : null
+            )}
+            <CartesianGrid strokeDasharray="3 3" stroke={c.grid} vertical={false} />
             <XAxis
               dataKey="wavelength"
               type="number"
-              domain={[0.75, 5.0]}
-              tick={{ fontSize: 9, fill: '#94A3B8', fontFamily: '"IBM Plex Mono", monospace' }}
-              tickFormatter={(v) => `${v.toFixed(1)}µm`}
+              scale="log"
+              domain={[0.74, 5.05]}
+              ticks={[0.75, 1, 1.5, 2, 3, 4, 5]}
+              tick={{ fontSize: 10, fill: c.axis, fontFamily: '"JetBrains Mono", monospace' }}
+              tickFormatter={(v) => `${v}`}
+              stroke={c.grid}
+              label={{ value: 'wavelength (µm)', position: 'insideBottomRight', offset: 0, fontSize: 10, fill: c.axis }}
+              height={34}
             />
             <YAxis
-              tick={{ fontSize: 9, fill: '#94A3B8', fontFamily: '"IBM Plex Mono", monospace' }}
-              tickFormatter={(v) => v.toFixed(2)}
-              width={35}
+              tick={{ fontSize: 10, fill: c.axis, fontFamily: '"JetBrains Mono", monospace' }}
+              tickFormatter={(v) => (v >= 10 ? v.toFixed(0) : v.toFixed(1))}
+              width={34}
+              stroke={c.grid}
             />
-            <RechartsTooltip content={<CustomTooltip />} />
+            <RechartsTooltip content={<ChartTooltip epochA={epochA} epochB={epochB} unit={unit} />} cursor={{ stroke: c.cursor, strokeDasharray: '3 3' }} />
 
-            {/* Reference Line for selected feature */}
-            {selectedFeature && (
-              <ReferenceLine
-                x={selectedFeature}
-                stroke="#F59E0B"
-                strokeWidth={1.5}
-                strokeDasharray="3 3"
-                label={{
-                  value: `${selectedFeature}µm`,
-                  fill: '#F59E0B',
-                  fontSize: 9,
-                  position: 'top',
-                }}
-              />
+            {feature && (
+              <ReferenceLine x={feature} stroke={c.marker} strokeWidth={1.5} strokeDasharray="4 3" label={{ value: `${feature} µm`, fill: c.marker, fontSize: 10, position: 'top' }} />
             )}
+            {activeWl && <ReferenceLine x={activeWl} stroke={c.a} strokeOpacity={0.5} label={{ value: `CH ${activeChannel}`, fill: c.a, fontSize: 9, position: 'insideTopRight' }} />}
 
-            <Area
-              type="monotone"
-              dataKey="flux"
-              name={epochA || 'Epoch A'}
-              stroke="#06B6D4"
-              strokeWidth={1.5}
-              fillOpacity={1}
-              fill="url(#spectrumGradientA)"
-              dot={false}
-              activeDot={{ r: 4, fill: '#00F2FE', stroke: '#060B18', strokeWidth: 1.5 }}
-            />
+            <Area type="monotone" dataKey="errBand" stroke="none" fill={c.a} fillOpacity={0.15} isAnimationActive={false} activeDot={false} legendType="none" />
+            <Line type="monotone" dataKey="flux" name={epochA} stroke={c.a} strokeWidth={1.8} dot={false} isAnimationActive={false} activeDot={{ r: 3.5 }} />
             {compareData && (
-              <Area
-                type="monotone"
-                dataKey="fluxB"
-                name={epochB || 'Epoch B'}
-                stroke="#F59E0B"
-                strokeWidth={1.5}
-                strokeDasharray="4 2"
-                fillOpacity={1}
-                fill="url(#spectrumGradientB)"
-                dot={false}
-                activeDot={{ r: 4, fill: '#F59E0B', stroke: '#060B18', strokeWidth: 1.5 }}
-              />
+              <Line type="monotone" dataKey="fluxB" name={epochB} stroke={c.b} strokeWidth={1.4} strokeDasharray="4 3" dot={false} isAnimationActive={false} activeDot={{ r: 3 }} />
             )}
-          </AreaChart>
+          </ComposedChart>
         </ResponsiveContainer>
       </div>
 
-      {/* Accessibility Data Table */}
-      <div className="mt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 pt-1 border-t border-white/5">
-        <button
-          onClick={() => setShowDataTable(!showDataTable)}
-          className="text-[10px] font-mono text-slate-400 hover:text-cyan-400 transition-colors text-left"
-        >
-          {showDataTable ? '▲ Hide raw data table' : '▼ View accessible data table'}
-        </button>
-        <span className="text-[9px] font-mono text-slate-500">
-          SPHEREx 102-Channel Prism Grating
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+        <span className="flex items-center gap-1.5 whitespace-nowrap font-mono">
+          <span className="w-4 h-0.5 rounded" style={{ background: c.a }} /> {epochA}
         </span>
+        {compareData && (
+          <span className="flex items-center gap-1.5 whitespace-nowrap font-mono">
+            <span className="w-4 border-t-2 border-dashed" style={{ borderColor: c.b }} /> {epochB}
+          </span>
+        )}
+        <span className="text-slate-400">shading = detector bands · click to set channel</span>
       </div>
 
-      {showDataTable && (
-        <div className="max-h-36 overflow-y-auto mt-2 rounded-lg border border-white/10 dark:border-white/10 light:border-slate-200">
-          <table className="w-full text-[10px] font-mono text-slate-300">
-            <thead className="bg-slate-900/80 sticky top-0">
-              <tr className="border-b border-white/10 text-slate-400">
-                <th className="py-1 px-2 text-left">CH</th>
-                <th className="py-1 px-2 text-left">Wavelength</th>
-                <th className="py-1 px-2 text-left">Flux ({epochA})</th>
-                {compareData && <th className="py-1 px-2 text-left">Flux ({epochB})</th>}
+      <div className="mt-3">
+        <div className="stat-label mb-1.5">Diagnostic features</div>
+        <div className="flex flex-wrap gap-1.5">
+          {FEATURES.map((f) => (
+            <button key={f.name} type="button" title={f.desc} aria-pressed={feature === f.wl} onClick={() => setFeature(feature === f.wl ? null : f.wl)} className="chip">
+              {f.name}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-3 pt-3 flex items-center justify-between border-t border-sand-200 dark:border-white/[0.07]">
+        <button type="button" className="btn-ghost !px-2" onClick={() => setShowTable((v) => !v)} aria-expanded={showTable}>
+          <Table2 className="w-3.5 h-3.5" />
+          {showTable ? 'Hide data table' : 'Show data table'}
+        </button>
+        <button type="button" className="btn-outline" onClick={exportCSV}>
+          <Download className="w-3.5 h-3.5" /> CSV
+        </button>
+      </div>
+
+      {showTable && (
+        <div className="mt-2 max-h-56 overflow-auto rounded-xl border border-sand-200 dark:border-white/10">
+          <table className="w-full text-[11px] font-mono">
+            <caption className="sr-only">Spectrum values for {targetName}</caption>
+            <thead className="sticky top-0 bg-sand-100 dark:bg-space-900 text-slate-500 dark:text-slate-400">
+              <tr>
+                <th scope="col" className="py-1.5 px-2 text-left font-semibold">CH</th>
+                <th scope="col" className="py-1.5 px-2 text-left font-semibold">λ (µm)</th>
+                <th scope="col" className="py-1.5 px-2 text-right font-semibold">{epochA}</th>
+                {compareData && <th scope="col" className="py-1.5 px-2 text-right font-semibold">{epochB}</th>}
               </tr>
             </thead>
-            <tbody>
-              {chartData.map((row, i) => (
-                <tr key={i} className="border-b border-white/5 hover:bg-white/5">
-                  <td className="py-1 px-2 text-slate-400">{i}</td>
-                  <td className="py-1 px-2 text-cyan-400">{row.wavelength} µm</td>
-                  <td className="py-1 px-2">{row.flux}</td>
-                  {compareData && <td className="py-1 px-2 text-amber-400">{row.fluxB}</td>}
+            <tbody className="text-slate-700 dark:text-slate-200">
+              {chartData.map((r) => (
+                <tr key={r.channel} className={`border-t border-sand-200/70 dark:border-white/5 ${r.channel === activeChannel ? 'bg-ocean-500/10' : ''}`}>
+                  <td className="py-1 px-2 text-slate-400">{r.channel}</td>
+                  <td className="py-1 px-2">{r.wavelength.toFixed(3)}</td>
+                  <td className="py-1 px-2 text-right">{r.flux}</td>
+                  {compareData && <td className="py-1 px-2 text-right">{r.fluxB ?? '—'}</td>}
                 </tr>
               ))}
             </tbody>
