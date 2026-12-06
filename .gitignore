@@ -1,4 +1,5 @@
 # Python
+.pytest_cache/
 __pycache__/
 *.py[cod]
 *.so
@@ -39,7 +40,6 @@ docker-compose.override.yml
 # Data cache
 backend/cache/
 backend/*.fits
-backend/data/
 
 # Logs
 *.log

@@ -25,7 +25,7 @@ Users can extract 102-channel spectral profiles, isolate moving objects between 
 
 - Link to Project Demo (7-Slide Deck):
   `https://mazonia.github.io/photonx/presentation.html`
-  *(Backup repository link: `https://github.com/Mazonia/photonx/blob/main/presentation.html`)*
+  *(Backup repository link: `https://github.com/Mazonia/photonx/blob/main/frontend/public/presentation.html`)*
   *Meets all NASA requirements: exactly 7 slides, English, publicly hosted, no login or password required.*
 
 - Link to Final Project:

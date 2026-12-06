@@ -9,13 +9,19 @@ Focuses on: The Problem, The Proposed Solution, and Data/APIs Used.
 """
 
 import os
+from pathlib import Path
 from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN
 from pptx.enum.shapes import MSO_SHAPE
 
-def create_deck(output_path="PhotonX_Official_Presentation.pptx"):
+ROOT = Path(__file__).resolve().parents[1]
+SCREENSHOTS = ROOT / "frontend" / "public" / "docs" / "screenshots"
+DEFAULT_OUTPUT = ROOT / "frontend" / "public" / "PhotonX_Official_Presentation.pptx"
+
+
+def create_deck(output_path=DEFAULT_OUTPUT):
     prs = Presentation()
     prs.slide_width = Inches(13.333)
     prs.slide_height = Inches(7.5)
@@ -241,7 +247,7 @@ def create_deck(output_path="PhotonX_Official_Presentation.pptx"):
                "A fast, zero-install web observatory that turns raw FITS files into instant discoveries.")
 
     # High-res Screenshot on Left
-    ss_path1 = os.path.join("docs", "screenshots", "photonx.png")
+    ss_path1 = str(SCREENSHOTS / "photonx.png")
     add_image_card(s3, ss_path1, Inches(0.9), Inches(1.9), Inches(5.6), Inches(4.3),
                    "PhotonX UI: Interactive Celestial Engine, 102-Band Spectrum Graph, and Scrubber")
 
@@ -277,7 +283,7 @@ def create_deck(output_path="PhotonX_Official_Presentation.pptx"):
                "Sub-pixel image differencing that cancels fixed stars to isolate moving centroids.")
 
     # Screenshot on Left
-    ss_path2 = os.path.join("docs", "screenshots", "diff_tab_active.png")
+    ss_path2 = str(SCREENSHOTS / "diff_tab_active.png")
     add_image_card(s4, ss_path2, Inches(0.9), Inches(1.9), Inches(5.6), Inches(4.3),
                    "Image Difference Engine: Subtraction residuals and automated mover candidate list")
 
@@ -306,7 +312,7 @@ def create_deck(output_path="PhotonX_Official_Presentation.pptx"):
     s5 = prs.slides.add_slide(blank_layout)
     set_slide_background(s5)
     add_header(s5, 5, "Data & APIs Used",
-               "Grounding Every Discovery in Verified NASA Telemetry",
+               "Built on NASA Open Data and Missions",
                "Fusing space mission infrared datasets with live NASA APIs and atmospheric seeing.")
 
     c_w5 = Inches(5.6)
@@ -320,7 +326,7 @@ def create_deck(output_path="PhotonX_Official_Presentation.pptx"):
     ], AVOCADO_GREEN)
 
     add_card(s5, Inches(6.8), Inches(1.9), c_w5, c_h5, "2. LIVE NASA OPEN APIS (api.nasa.gov)", [
-        "Integrated using verified NASA developer API key:",
+        "Called through the PhotonX backend:",
         "• NASA NeoWs: Live tracking of near-Earth asteroids",
         "• NASA DONKI: Real-time space weather (CMEs & flares)",
         "• NASA APOD: Astronomy Picture of the Day"
@@ -356,7 +362,7 @@ def create_deck(output_path="PhotonX_Official_Presentation.pptx"):
                "Turning students and amateur astronomers into active contributors to NASA science.")
 
     # Screenshot on Left
-    ss_path3 = os.path.join("docs", "screenshots", "hunt_mode_active.png")
+    ss_path3 = str(SCREENSHOTS / "hunt_mode_active.png")
     add_image_card(s6, ss_path3, Inches(0.9), Inches(1.9), Inches(5.6), Inches(4.3),
                    "Hunt Mode: Candidate tagging, hunter ranks, and scientific brief generator")
 
