@@ -3,6 +3,7 @@
 > PhotonX is a free, open-source web explorer for NASA's SPHEREx all-sky infrared survey. It shows the sky in all 102 SPHEREx channels (0.75 to 5 µm), blinks and differences survey passes to find moving objects, plots spectra, and cross-matches sources against SIMBAD, exoplanet and asteroid catalogues. Built for the NASA Space Apps Challenge 2026 ("Planet X and SPHEREx").
 
 - Live app: https://mazonia.github.io/photonx/
+- How SPHEREx works (scroll-through explainer): https://mazonia.github.io/photonx/story.html
 - Slides: https://mazonia.github.io/photonx/presentation.html
 - Source (MIT licence): https://github.com/Mazonia/photonx
 

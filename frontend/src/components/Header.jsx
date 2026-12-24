@@ -16,6 +16,7 @@ import {
   Keyboard,
   GraduationCap,
   MoreHorizontal,
+  Orbit,
 } from 'lucide-react';
 
 const MODES = [
@@ -143,6 +144,14 @@ export default function Header() {
         ))}
       </div>
 
+      {/* How SPHEREx works: the scroll-through explainer */}
+      <Tooltip position="bottom" content="A scroll-through drawing of how SPHEREx maps the sky." tag="HOW IT WORKS">
+        <a href="story.html" className="btn-outline hidden md:inline-flex shrink-0">
+          <Orbit className="w-3.5 h-3.5 text-ocean-600 dark:text-ocean-300" />
+          <span className="hidden 2xl:inline">How it works</span>
+        </a>
+      </Tooltip>
+
       {/* Slides */}
       <Tooltip position="bottom" content="Open the 7-slide project presentation (PowerPoint download inside)." tag="PRESENTATION" shortcut="P">
         <a data-tour="slides-btn" href="presentation.html" target="_blank" rel="noopener noreferrer" className="btn-outline hidden md:inline-flex shrink-0">
@@ -169,7 +178,7 @@ export default function Header() {
           </button>
         </Tooltip>
 
-        <OverflowMenu items={[...utilities, { label: 'Presentation slides', icon: Presentation, href: 'presentation.html' }]} />
+        <OverflowMenu items={[...utilities, { label: 'How SPHEREx works', icon: Orbit, href: 'story.html' }, { label: 'Presentation slides', icon: Presentation, href: 'presentation.html' }]} />
       </div>
     </header>
   );

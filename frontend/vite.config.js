@@ -43,6 +43,8 @@ export default defineConfig({
     outDir: 'dist',
     target: 'es2020',
     rollupOptions: {
+      // The observatory, plus the scroll-through explainer of how SPHEREx works
+      input: { main: 'index.html', story: 'story.html' },
       output: {
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined;

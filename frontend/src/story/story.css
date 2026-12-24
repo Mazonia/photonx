@@ -1,0 +1,30 @@
+/* The story page scrolls, unlike the full-screen observatory. */
+html.story {
+  font-size: 16px;
+}
+html.story body {
+  overflow: auto;
+  height: auto;
+}
+html.story #root {
+  height: auto;
+  display: block;
+}
+
+.sx-chap {
+  --on: 0;
+  color: color-mix(in oklab, #20655e calc(var(--on) * 100%), #6b7f84);
+  transform: translateY(calc(var(--on) * -2px));
+}
+.dark .sx-chap {
+  color: color-mix(in oklab, #87ccc3 calc(var(--on) * 100%), #7d959b);
+}
+.sx-chap::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 22px;
+  width: 1px;
+  height: 9px;
+  background: color-mix(in oklab, #2a8077 calc(var(--on) * 100%), #9fb1b5);
+}
