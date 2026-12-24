@@ -1,13 +1,10 @@
 # PhotonX
 
-**Browse the sky in SPHEREx's 102 infrared colours, compare survey passes to find things that move, and read 0.75–5 µm spectra in the browser.**
+Browse the sky in SPHEREx's 102 infrared colours, compare survey passes to find things that move, and read 0.75 to 5 µm spectra in the browser.
 
 NASA Space Apps Challenge 2026 · Challenge: *Planet X and SPHEREx* · by Mazonia
 
-[![Live app](https://img.shields.io/badge/Live%20app-mazonia.github.io%2Fphotonx-0D9488?style=for-the-badge)](https://mazonia.github.io/photonx/)
-[![Slides](https://img.shields.io/badge/Slides-7--slide%20deck-4A7C3B?style=for-the-badge)](https://mazonia.github.io/photonx/presentation.html)
-[![CI](https://github.com/Mazonia/photonx/actions/workflows/ci.yml/badge.svg)](https://github.com/Mazonia/photonx/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)](LICENSE)
+[Open the app](https://mazonia.github.io/photonx/) · [How it works](https://mazonia.github.io/photonx/story.html) · [Slides](https://mazonia.github.io/photonx/presentation.html)
 
 ![PhotonX tracking Barnard's Star](frontend/public/docs/screenshots/photonx.png)
 
@@ -19,20 +16,20 @@ SPHEREx maps the whole sky in 102 near-infrared channels every six months. The d
 
 | | |
 |---|---|
-| **Explore the sky** | Pan, pinch and zoom from 95° down to 0.05°. Constellations, an equatorial grid, real survey imagery (DSS, 2MASS, WISE via NASA SkyView) and rendered planets. Every view has a shareable URL. |
-| **Pick a channel** | All 102 SPHEREx channels, laid out exactly as the instrument samples them: six bands of 17 log-spaced channels each. Presets jump to diagnostic features (H₂O, CH₄, CO, CO₂ ice). |
-| **Blink two epochs** | Press <kbd>Space</kbd> to alternate between passes. Stars stay put; Barnard's Star, Proxima Centauri and WISE 0855−0714 jump (shown ×12 so the motion is visible, with the true shift labelled). |
-| **Find movers** | Epoch differencing with an adjustable σ threshold. Moving sources leave a dipole (dark where they were, bright where they went); each candidate gets a shift, position angle and classification. |
-| **Read a spectrum** | 102-point spectrum on a log wavelength axis with detector bands shaded, feature markers, epoch comparison, data table and CSV export. |
-| **Cross-match** | SIMBAD identification, confirmed exoplanets (NASA Exoplanet Archive) and near-Earth asteroids for the field. |
-| **Plan an observation** | Altitude, airmass, Sun and Moon for your location, plus live weather when the backend can reach a provider. |
-| **Hunt** | Flag candidates with a classification, confidence and measured shift; the log is saved in the browser and exports to Markdown or CSV. |
-| **NASA open data** | Astronomy Picture of the Day, this week's asteroid close approaches (NeoWs) and space weather (DONKI). |
+| Explore the sky | Pan, pinch and zoom from 95° down to 0.05°. Constellations, an equatorial grid, real survey imagery (DSS, 2MASS, WISE via NASA SkyView) and rendered planets. Every view has a shareable URL. |
+| Pick a channel | All 102 SPHEREx channels, laid out exactly as the instrument samples them: six bands of 17 log-spaced channels each. Presets jump to diagnostic features (H₂O, CH₄, CO, CO₂ ice). |
+| Blink two epochs | Press <kbd>Space</kbd> to alternate between passes. Stars stay put; Barnard's Star, Proxima Centauri and WISE 0855−0714 jump (shown ×12 so the motion is visible, with the true shift labelled). |
+| Find movers | Epoch differencing with an adjustable σ threshold. Moving sources leave a dipole (dark where they were, bright where they went); each candidate gets a shift, position angle and classification. |
+| Read a spectrum | 102-point spectrum on a log wavelength axis with detector bands shaded, feature markers, epoch comparison, data table and CSV export. |
+| Cross-match | SIMBAD identification, confirmed exoplanets (NASA Exoplanet Archive) and near-Earth asteroids for the field. |
+| Plan an observation | Altitude, airmass, Sun and Moon for your location, plus live weather when the backend can reach a provider. |
+| Hunt | Flag candidates with a classification, confidence and measured shift; the log is saved in the browser and exports to Markdown or CSV. |
+| NASA open data | Astronomy Picture of the Day, this week's asteroid close approaches (NeoWs) and space weather (DONKI). |
 
 | Spectrum | Movers |
 |---|---|
 | ![Spectrum tab](frontend/public/docs/screenshots/spectrum_tab.png) | ![Movers tab](frontend/public/docs/screenshots/diff_tab_active.png) |
-| **Hunt mode** | **Constellations at 35°** |
+| Hunt mode | **Constellations at 35°** |
 | ![Hunt mode](frontend/public/docs/screenshots/hunt_mode_active.png) | ![Orion](frontend/public/docs/screenshots/constellations_orion.png) |
 
 It also works on phones (bottom navigation switches between sky, data and hunt) and has a light theme.
@@ -64,7 +61,9 @@ The backend's detection code is real: it estimates noise from the median absolut
 
 ## Run it locally
 
-**Frontend only** (offline models, no keys needed):
+Requirements: Node.js 20 or newer for the frontend; Python 3 for the optional backend (the Docker image uses 3.12).
+
+Frontend only (offline models, no keys needed):
 
 ```bash
 cd frontend
@@ -72,7 +71,7 @@ npm ci
 npm run dev            # http://localhost:5173
 ```
 
-**With the backend** (live data):
+With the backend (live data):
 
 ```bash
 cd backend
@@ -84,7 +83,7 @@ uvicorn main:app --reload --port 8000             # API docs at http://localhost
 
 Then start the frontend as above; Vite proxies `/api` to port 8000. On Windows, `start_dev.bat` starts both.
 
-**Docker:** `docker compose up --build`, then open http://localhost:5173.
+Docker: `docker compose up --build`, then open http://localhost:5173.
 
 ### Configuration (`backend/.env`)
 
